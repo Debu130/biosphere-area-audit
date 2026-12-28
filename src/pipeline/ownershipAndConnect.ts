@@ -1,4 +1,4 @@
-import type { AuditLead, ConnectChannel, ConnectPlan, OwnershipInfo } from '../types/audit';
+import type { AuditLead, ConnectChannel, ConnectPlan, LookupLink, OwnershipInfo } from '../types/audit';
 
 // Recognizable Indian & global franchise/chain brands (strictly distinguished from authorized dealers)
 const FRANCHISE_BRANDS: Array<{ name: string; regex: RegExp; kind: 'franchise_chain' | 'authorized_dealer' }> = [
@@ -178,16 +178,69 @@ function normalizeSocialUrl(platform: 'instagram' | 'facebook', raw: string): st
     : `https://facebook.com/${handle}`;
 }
 
+const B2B_CATEGORY_IDS = new Set([7, 8, 9, 11, 16, 19]);
+
+export function buildLookupLinks(
+  lead: Pick<AuditLead, 'name' | 'address' | 'categoryId' | 'lat' | 'lon'>
+): LookupLink[] {
+  const areaHint = lead.address.replace(/^Near\s+/i, '').split(',').slice(0, 2).join(' ').trim();
+  const baseQuery = `${lead.name} ${areaHint}`.trim();
+  const links: LookupLink[] = [
+    {
+      type: 'google',
+      label: 'Find on Google',
+      href: `https://www.google.com/search?q=${encodeURIComponent(`${baseQuery} phone number whatsapp`)}`,
+    },
+    {
+      type: 'maps',
+      label: 'Find on Maps',
+      href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(baseQuery)}`,
+    },
+    {
+      type: 'justdial',
+      label: 'Justdial',
+      href: `https://www.google.com/search?q=${encodeURIComponent(`site:justdial.com ${baseQuery}`)}`,
+    },
+  ];
+
+  if (B2B_CATEGORY_IDS.has(lead.categoryId)) {
+    links.push({
+      type: 'indiamart',
+      label: 'IndiaMART',
+      href: `https://www.google.com/search?q=${encodeURIComponent(`site:indiamart.com ${baseQuery}`)}`,
+    });
+  }
+
+  links.push({
+    type: 'instagram_search',
+    label: 'IG / FB Search',
+    href: `https://www.google.com/search?q=${encodeURIComponent(`(site:instagram.com OR site:facebook.com) ${baseQuery}`)}`,
+  });
+
+  return links;
+}
+
 export function buildConnectPlan(
   lead: Pick<
     AuditLead,
-    'name' | 'subcategory' | 'phone' | 'email' | 'website' | 'socials' | 'openingHours' | 'lat' | 'lon' | 'address'
+    | 'name'
+    | 'categoryId'
+    | 'subcategory'
+    | 'phone'
+    | 'email'
+    | 'website'
+    | 'socials'
+    | 'openingHours'
+    | 'lat'
+    | 'lon'
+    | 'address'
   >,
   ownership: OwnershipInfo,
   pitchHook?: string,
   customHowToConnect?: string
 ): ConnectPlan {
   const channels: ConnectChannel[] = [];
+  const lookupLinks = buildLookupLinks(lead);
   const introMessage =
     pitchHook?.trim() ||
     (ownership.type === 'franchise_chain'
@@ -206,7 +259,6 @@ export function buildConnectPlan(
       primary: true,
     });
   } else if (waDigits) {
-    // Offer WhatsApp click-to-chat using mobile number (clearly labeled as "Try WhatsApp")
     channels.push({
       type: 'whatsapp',
       label: 'WhatsApp (via Mobile)',
@@ -289,7 +341,7 @@ export function buildConnectPlan(
             ? 'Instagram DM'
             : lead.socials.facebook
               ? 'Facebook Message'
-              : 'In-Person Walk-In Visit';
+              : 'Find Online / Walk-In Visit';
 
   const hasDirectRemoteContact = Boolean(
     lead.phone || lead.email || lead.socials.whatsapp || lead.socials.instagram || lead.socials.facebook
@@ -308,7 +360,7 @@ export function buildConnectPlan(
   } else if (lead.socials.instagram || lead.socials.facebook) {
     defaultHowToConnect = `No phone or email is listed on OSM — send a short DM on ${lead.socials.instagram ? 'Instagram' : 'Facebook'} asking for the owner's WhatsApp number, or drop by in person.`;
   } else {
-    defaultHowToConnect = `No phone, email, or social contact is listed on OSM — use the Google Maps pin for a brief in-person walk-in during off-peak hours to meet the owner and collect their WhatsApp number.`;
+    defaultHowToConnect = `No phone/email is entered on OpenStreetMap for this shop. Tap "Find Contact" (Gemini Search) or "Find on Google / Maps / Justdial" below to grab the real public number, save it via Edit Contact, or visit the map pin during off-peak hours.`;
   }
 
   const bestTimeHint = lead.openingHours
@@ -318,6 +370,7 @@ export function buildConnectPlan(
   return {
     bestChannel,
     channels,
+    lookupLinks,
     howToConnect: customHowToConnect?.trim() || defaultHowToConnect,
     bestTimeHint,
     introMessage,

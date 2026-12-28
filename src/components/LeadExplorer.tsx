@@ -10,31 +10,52 @@ import {
   Globe,
   LayoutGrid,
   List,
+  Loader2,
   Mail,
   MapPin,
   MessageCircle,
+  Pencil,
   Phone,
   Search,
   ShieldCheck,
+  Sparkles,
   Upload,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { formatInr, SMB_TAXONOMY } from '../data/taxonomy';
-import { toWhatsAppDigits } from '../pipeline/ownershipAndConnect';
+import { buildLookupLinks, toWhatsAppDigits } from '../pipeline/ownershipAndConnect';
 import type { AuditLead } from '../types/audit';
 import { openExternalUrl } from '../utils/nativeBridge';
 
 interface LeadExplorerProps {
   leads: AuditLead[];
+  isEnrichingContacts: boolean;
+  enrichingLeadId: string | null;
+  hasGeminiKey: boolean;
+  onFindContactsBatch: () => void;
+  onFindSingleContact: (leadId: string) => void;
+  onEditContact: (lead: AuditLead) => void;
   onExportJson: () => void;
   onExportCsv: () => void;
   onImportJson: (file: File) => void;
 }
 
-type QuickFilter = 'all' | 'bc_approved' | 'no_website' | 'no_whatsapp' | 'has_phone';
+type QuickFilter =
+  | 'all'
+  | 'bc_approved'
+  | 'has_phone'
+  | 'missing_contact'
+  | 'no_website'
+  | 'no_whatsapp';
 
 export function LeadExplorer({
   leads,
+  isEnrichingContacts,
+  enrichingLeadId,
+  hasGeminiKey,
+  onFindContactsBatch,
+  onFindSingleContact,
+  onEditContact,
   onExportJson,
   onExportCsv,
   onImportJson,
@@ -46,6 +67,11 @@ export function LeadExplorer({
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const missingContactCount = useMemo(
+    () => leads.filter((l) => !l.phone && !l.email && !l.socials.whatsapp).length,
+    [leads]
+  );
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => {
@@ -67,7 +93,6 @@ export function LeadExplorer({
       setCopiedId(key);
       window.setTimeout(() => setCopiedId((cur) => (cur === key ? null : cur)), 1600);
     } catch {
-      // Fallback for restricted WebViews
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -100,6 +125,9 @@ export function LeadExplorer({
       if (quickFilter === 'no_website' && lead.digitalSignals.hasStandaloneWebsite) return false;
       if (quickFilter === 'no_whatsapp' && lead.digitalSignals.hasWhatsApp) return false;
       if (quickFilter === 'has_phone' && !lead.digitalSignals.hasPhone) return false;
+      if (quickFilter === 'missing_contact' && (lead.phone || lead.email || lead.socials.whatsapp)) {
+        return false;
+      }
       if (!q) return true;
       return [
         lead.name,
@@ -107,6 +135,7 @@ export function LeadExplorer({
         lead.subcategory,
         lead.address,
         lead.phone ?? '',
+        lead.ownerName ?? '',
         lead.ownership?.label ?? '',
         lead.solution?.deliverables.join(' ') ?? '',
         lead.solution?.digitalGaps.join(' ') ?? '',
@@ -129,13 +158,39 @@ export function LeadExplorer({
               id="lead-search-input"
               type="search"
               className="text-input has-left-icon"
-              placeholder="Filter businesses, category, address..."
+              placeholder="Filter businesses, category, address, owner..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {missingContactCount > 0 && (
+              <button
+                id="btn-find-contacts-batch"
+                type="button"
+                className="btn btn-tonal-brand btn-sm"
+                disabled={isEnrichingContacts}
+                onClick={onFindContactsBatch}
+                title={
+                  hasGeminiKey
+                    ? 'Auto-search Google via Gemini Grounding for missing public contacts'
+                    : 'Add a free Gemini API key to auto-find contacts'
+                }
+              >
+                {isEnrichingContacts ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Sparkles size={14} />
+                )}
+                <span>
+                  {isEnrichingContacts
+                    ? 'Searching...'
+                    : `Find Contacts (${missingContactCount})`}
+                </span>
+              </button>
+            )}
+
             <button id="btn-export-json" type="button" className="btn btn-tonal btn-sm" onClick={onExportJson}>
               <Download size={14} />
               <span>JSON</span>
@@ -194,9 +249,10 @@ export function LeadExplorer({
               [
                 ['all', 'All'],
                 ['bc_approved', 'Verified'],
+                ['has_phone', 'Has phone'],
+                ['missing_contact', `Missing contact (${missingContactCount})`],
                 ['no_website', 'No website'],
                 ['no_whatsapp', 'No WhatsApp'],
-                ['has_phone', 'Has phone'],
               ] as Array<[QuickFilter, string]>
             ).map(([key, label]) => (
               <button
@@ -269,15 +325,19 @@ export function LeadExplorer({
               const isExpanded = expandedIds.has(lead.id);
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`;
               const dialHref = lead.phone ? `tel:${lead.phone.replace(/[^+\d]/g, '')}` : '';
-              const waDigits = (lead.socials.whatsapp || lead.phone)
-                ? toWhatsAppDigits(lead.socials.whatsapp || lead.phone || '')
-                : null;
+              const waDigits =
+                lead.socials.whatsapp || lead.phone
+                  ? toWhatsAppDigits(lead.socials.whatsapp || lead.phone || '')
+                  : null;
               const introText =
                 lead.solution?.connectPlan?.introMessage ??
                 `Hi ${lead.name} team — we'd love to share a quick local digital audit.`;
               const waHref = waDigits
                 ? `https://wa.me/${waDigits}?text=${encodeURIComponent(introText)}`
                 : '';
+              const lookupLinks = lead.solution?.connectPlan?.lookupLinks ?? buildLookupLinks(lead);
+              const missingDirect = !lead.phone && !lead.email && !lead.socials.whatsapp;
+              const isEnrichingThis = enrichingLeadId === lead.id;
 
               return (
                 <article key={lead.id} className="lead-card">
@@ -330,7 +390,7 @@ export function LeadExplorer({
                     )}
                   </div>
 
-                  {/* Directly clickable contact row (uses native Android intents inside APK!) */}
+                  {/* Directly clickable contact row (native Android intents inside APK) */}
                   <div className="lead-meta">
                     {lead.phone ? (
                       <a
@@ -344,7 +404,7 @@ export function LeadExplorer({
                     ) : (
                       <span className="lead-meta-item missing">
                         <Phone size={13} />
-                        <span>No phone</span>
+                        <span>No phone on OSM</span>
                       </span>
                     )}
 
@@ -415,6 +475,65 @@ export function LeadExplorer({
                       <ExternalLink size={10} />
                     </a>
                   </div>
+
+                  {/* Quick Contact Actions: auto-show lookup + edit strip when OSM lacks phone/email */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                    {missingDirect && (
+                      <>
+                        {lookupLinks.slice(0, 3).map((lk) => (
+                          <a
+                            key={lk.type}
+                            href={lk.href}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => handleOpenLink(e, lk.href)}
+                            className="chip-btn"
+                            style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem', textDecoration: 'none' }}
+                          >
+                            <span>{lk.label}</span>
+                            <ExternalLink size={10} />
+                          </a>
+                        ))}
+                        <button
+                          type="button"
+                          className="chip-btn active"
+                          style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem' }}
+                          disabled={isEnrichingContacts || isEnrichingThis}
+                          onClick={() => onFindSingleContact(lead.id)}
+                        >
+                          {isEnrichingThis ? (
+                            <Loader2 size={11} className="spin" />
+                          ) : (
+                            <Sparkles size={11} />
+                          )}
+                          <span>{isEnrichingThis ? 'Searching...' : 'Auto-find'}</span>
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem' }}
+                      onClick={() => onEditContact(lead)}
+                    >
+                      <Pencil size={10} />
+                      <span>{missingDirect ? 'Add contact' : 'Edit contact'}</span>
+                    </button>
+                    {lead.contactOrigin && lead.contactOrigin !== 'osm' && lead.contactOrigin !== 'sample' && (
+                      <span
+                        className="mono"
+                        style={{ fontSize: '0.68rem', color: 'var(--brand-ink)', marginLeft: 2 }}
+                      >
+                        {lead.contactOrigin === 'gemini_search' ? 'web verified' : 'saved manually'}
+                      </span>
+                    )}
+                  </div>
+
+                  {lead.ownerName && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--ink-secondary)' }}>
+                      Contact person: <strong style={{ color: 'var(--ink-primary)' }}>{lead.ownerName}</strong>
+                    </div>
+                  )}
 
                   {lead.solution ? (
                     <>
@@ -497,6 +616,49 @@ export function LeadExplorer({
                                   </button>
                                 )}
                               </div>
+
+                              {/* 1-tap web lookup directories */}
+                              <div style={{ marginBottom: 8 }}>
+                                <div className="lead-block-title" style={{ marginBottom: 4 }}>
+                                  Find real public contacts online
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                  {lookupLinks.map((lk) => (
+                                    <a
+                                      key={lk.type}
+                                      href={lk.href}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      onClick={(e) => handleOpenLink(e, lk.href)}
+                                      className="chip-btn"
+                                      style={{ minHeight: 28, padding: '0 9px', fontSize: '0.72rem', textDecoration: 'none' }}
+                                    >
+                                      <span>{lk.label}</span>
+                                      <ExternalLink size={10} />
+                                    </a>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {lead.contactSources && lead.contactSources.length > 0 && (
+                                <div style={{ marginBottom: 8, fontSize: '0.74rem', color: 'var(--ink-secondary)' }}>
+                                  <strong>Verified sources: </strong>
+                                  {lead.contactSources.slice(0, 3).map((src, i) => (
+                                    <span key={src.url}>
+                                      {i > 0 ? ' · ' : ''}
+                                      <a
+                                        href={src.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        onClick={(e) => handleOpenLink(e, src.url)}
+                                      >
+                                        {src.title}
+                                      </a>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
                               <div
                                 style={{
                                   fontSize: '0.76rem',
@@ -616,7 +778,14 @@ export function LeadExplorer({
                             {lead.phone}
                           </a>
                         ) : (
-                          '—'
+                          <button
+                            type="button"
+                            className="expand-btn"
+                            style={{ padding: 0, fontSize: '0.78rem' }}
+                            onClick={() => onEditContact(lead)}
+                          >
+                            + Add contact
+                          </button>
                         )}
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>

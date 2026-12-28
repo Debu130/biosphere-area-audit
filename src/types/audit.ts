@@ -97,6 +97,13 @@ export interface InrPricing {
 
 export type OwnershipType = 'independent' | 'franchise_chain' | 'authorized_dealer';
 
+export type ContactSourceOrigin = 'osm' | 'gemini_search' | 'manual' | 'sample';
+
+export interface ContactSourceRef {
+  title: string;
+  url: string;
+}
+
 export interface OwnershipInfo {
   type: OwnershipType;
   label: string;
@@ -114,9 +121,16 @@ export interface ConnectChannel {
   primary: boolean;
 }
 
+export interface LookupLink {
+  type: 'google' | 'maps' | 'justdial' | 'indiamart' | 'instagram_search';
+  label: string;
+  href: string;
+}
+
 export interface ConnectPlan {
   bestChannel: string;
   channels: ConnectChannel[];
+  lookupLinks: LookupLink[];
   howToConnect: string;
   bestTimeHint: string;
   introMessage: string;
@@ -158,6 +172,11 @@ export interface AuditLead {
   classificationConfidence: 'high' | 'medium' | 'low';
   classificationReason: string;
   ownership?: OwnershipInfo;
+  ownerName?: string;
+  contactOrigin?: ContactSourceOrigin;
+  contactSources?: ContactSourceRef[];
+  contactEnrichedAt?: string;
+  contactEnrichNote?: string;
   lat: number;
   lon: number;
   address: string;

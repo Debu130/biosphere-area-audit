@@ -4,9 +4,13 @@ export const OVERPASS_MIRRORS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
   'https://lz4.overpass-api.de/api/interpreter',
+  'https://z.overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
 export const BATCH_DELAY_MS = 2500;
+const MIRROR_TIMEOUT_MS = 22000;
 
 export interface OverpassBatchDef {
   index: number;
@@ -195,8 +199,17 @@ async function fetchOverpassWithFailover(
   let lastError: Error | null = null;
 
   for (const mirror of OVERPASS_MIRRORS) {
+    const mirrorHost = new URL(mirror).host;
+    const mirrorController = new AbortController();
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      mirrorController.abort();
+    }, MIRROR_TIMEOUT_MS);
+    const onParentAbort = () => mirrorController.abort();
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+
     try {
-      const mirrorHost = new URL(mirror).host;
       const body = `data=${encodeURIComponent(query)}`;
       const res = await fetch(mirror, {
         method: 'POST',
@@ -205,13 +218,13 @@ async function fetchOverpassWithFailover(
           Accept: 'application/json',
         },
         body,
-        signal,
+        signal: mirrorController.signal,
       });
 
       if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
         onLog('warn', `Mirror ${mirrorHost} returned HTTP ${res.status}. Trying backup mirror...`);
         lastError = new Error(`Overpass mirror ${mirrorHost} returned HTTP ${res.status}`);
-        await sleepWithAbort(1200, signal);
+        await sleepWithAbort(1000, signal);
         continue;
       }
 
@@ -226,11 +239,19 @@ async function fetchOverpassWithFailover(
         mirrorUsed: mirrorHost,
       };
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
+      if (signal?.aborted) {
+        throw new DOMException('Scan aborted', 'AbortError');
+      }
+      if (timedOut) {
+        lastError = new Error(`Overpass mirror ${mirrorHost} timed out after ${MIRROR_TIMEOUT_MS / 1000}s`);
+        onLog('warn', `${lastError.message}. Trying next mirror...`);
+        continue;
       }
       lastError = err instanceof Error ? err : new Error(String(err));
-      onLog('warn', `Mirror error (${mirror}): ${lastError.message}. Trying next mirror...`);
+      onLog('warn', `Mirror error (${mirrorHost}): ${lastError.message}. Trying next mirror...`);
+    } finally {
+      window.clearTimeout(timeoutId);
+      signal?.removeEventListener('abort', onParentAbort);
     }
   }
 

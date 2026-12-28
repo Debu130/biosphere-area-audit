@@ -283,6 +283,10 @@ export function MasterPdfReport({
                         {lead.socials.instagram ? ` · IG: ${lead.socials.instagram}` : ''}
                         {lead.socials.facebook ? ` · FB: ${lead.socials.facebook}` : ''}
                         {lead.openingHours ? ` · Hours: ${lead.openingHours}` : ''}
+                        {lead.ownerName ? ` · Contact: ${lead.ownerName}` : ''}
+                        {lead.contactOrigin && lead.contactOrigin !== 'osm' && lead.contactOrigin !== 'sample'
+                          ? ` (${lead.contactOrigin === 'gemini_search' ? 'web verified' : 'manual'})`
+                          : ''}
                       </div>
                     </div>
                     <span

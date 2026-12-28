@@ -138,7 +138,7 @@ function normalizeSinglePhone(raw: string): string | undefined {
   return undefined;
 }
 
-function normalizePhone(raw: string | undefined): string | undefined {
+export function normalizePhone(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const parts = raw.split(/[;/,]/).map((p) => normalizeSinglePhone(p)).filter((p): p is string => Boolean(p));
   if (parts.length === 0) return undefined;
@@ -147,14 +147,14 @@ function normalizePhone(raw: string | undefined): string | undefined {
   return mobile ?? parts[0];
 }
 
-function normalizeEmail(raw: string | undefined): string | undefined {
+export function normalizeEmail(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const first = raw.split(/[;,]/)[0]?.trim().toLowerCase();
   if (!first || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(first)) return undefined;
   return first;
 }
 
-function normalizeUrl(raw: string | undefined): string | undefined {
+export function normalizeUrl(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length < 4) return undefined;
@@ -165,7 +165,7 @@ function normalizeUrl(raw: string | undefined): string | undefined {
   return undefined;
 }
 
-function isSocialOnlyUrl(url: string | undefined): boolean {
+export function isSocialOnlyUrl(url: string | undefined): boolean {
   if (!url) return false;
   return /(facebook\.com|fb\.com|instagram\.com|wa\.me|whatsapp\.com|t\.me|linktr\.ee)/i.test(url);
 }
@@ -211,7 +211,7 @@ function buildAddress(tags: Record<string, string>, fallbackArea: string): strin
   return fallbackArea ? `Near ${fallbackArea}` : 'Local area (coordinates recorded)';
 }
 
-function computeDigitalSignals(
+export function computeDigitalSignals(
   website: string | undefined,
   socials: SocialLinks,
   phone: string | undefined,
@@ -430,8 +430,15 @@ export function runStageAC(
     );
     const email = normalizeEmail(tags['contact:email'] || tags.email);
     const website = normalizeUrl(
-      tags['contact:website'] || tags.website || tags.url || tags['contact:url'] || tags['website:menu']
+      tags['contact:website'] ||
+        tags.website ||
+        tags.url ||
+        tags['contact:url'] ||
+        tags['website:menu'] ||
+        tags['brand:website'] ||
+        tags['operator:website']
     );
+    const ownerName = (tags['contact:person'] || tags.owner || '').trim() || undefined;
     const socials = extractSocials(tags, website);
     const address = buildAddress(tags, fallbackArea);
     const openingHours = tags.opening_hours?.trim() || undefined;
@@ -463,6 +470,7 @@ export function runStageAC(
       if (!target.phone && phone) target.phone = phone;
       if (!target.email && email) target.email = email;
       if (!target.website && website) target.website = website;
+      if (!target.ownerName && ownerName) target.ownerName = ownerName;
       if (!target.socials.instagram && socials.instagram) target.socials.instagram = socials.instagram;
       if (!target.socials.facebook && socials.facebook) target.socials.facebook = socials.facebook;
       if (!target.socials.whatsapp && socials.whatsapp) target.socials.whatsapp = socials.whatsapp;
@@ -504,6 +512,8 @@ export function runStageAC(
       classificationConfidence: classification.confidence,
       classificationReason: classification.reason,
       ownership,
+      ownerName,
+      contactOrigin: 'osm',
       lat: coords.lat,
       lon: coords.lon,
       address,

@@ -11,6 +11,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ContactEditModal } from './components/ContactEditModal';
 import { JsonInspector } from './components/JsonInspector';
 import { LeadExplorer } from './components/LeadExplorer';
 import { LiveLogPanel } from './components/LiveLogPanel';
@@ -20,12 +21,19 @@ import { SettingsModal } from './components/SettingsModal';
 import { TopControlBar } from './components/TopControlBar';
 import { createSampleCanningSession } from './data/sampleCanning';
 import { formatInr } from './data/taxonomy';
+import {
+  applyContactPatch,
+  enrichMissingContactsBatch,
+  enrichSingleLeadWithGeminiSearch,
+  type ContactPatch,
+} from './pipeline/contactEnricher';
 import { runStageA } from './pipeline/stageA';
 import { runStageAC } from './pipeline/stageAC';
 import { runStageB } from './pipeline/stageB';
 import { runStageBC } from './pipeline/stageBC';
 import type {
   AppSettings,
+  AuditLead,
   AuditSession,
   PipelineLogEntry,
   PipelineStageId,
@@ -65,6 +73,9 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('leads');
   const [logs, setLogs] = useState<PipelineLogEntry[]>([]);
   const [isRunning, setIsRunning] = useState(false);
+  const [isEnrichingContacts, setIsEnrichingContacts] = useState(false);
+  const [enrichingLeadId, setEnrichingLeadId] = useState<string | null>(null);
+  const [editingLead, setEditingLead] = useState<AuditLead | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -674,6 +685,141 @@ export function App() {
     abortRef.current?.abort();
   }, []);
 
+  const handleFindContactsBatch = useCallback(async () => {
+    if (!session || session.leads.length === 0) return;
+    const geminiKey = settings.geminiApiKey.trim();
+    if (!geminiKey) {
+      showToast('Add a free Google Gemini API key to auto-search Google for contacts.');
+      setSettingsOpen(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsEnrichingContacts(true);
+
+    try {
+      const result = await enrichMissingContactsBatch(
+        session.leads,
+        {
+          apiKey: geminiKey,
+          model: settings.geminiModel,
+          areaName: session.areaQuery,
+          maxLeads: Math.min(25, settings.maxShopsForLlm),
+          onLog: (lvl, msg) => appendLog('AC', lvl, msg),
+          onProgress: (done, total, name) => {
+            if (done < total) showToast(`Finding contact ${done + 1}/${total}: ${name}`);
+          },
+          onUpdated: (updatedLeads) => {
+            commitSession((prev) => ({
+              ...prev,
+              updatedAt: new Date().toISOString(),
+              leads: updatedLeads,
+              stats: computeAuditStats(
+                updatedLeads,
+                prev.rawElements.length,
+                prev.strippedRecords.length,
+                prev.mergedDuplicates.length
+              ),
+            }));
+          },
+        },
+        controller.signal
+      );
+
+      showToast(
+        `Contact search done: enriched ${result.enrichedCount} of ${result.checkedCount} lead(s).`
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        appendLog('AC', 'warn', 'Contact search stopped.');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Contact search failed';
+        appendLog('AC', 'error', msg);
+        showToast(msg.slice(0, 80));
+      }
+    } finally {
+      setIsEnrichingContacts(false);
+      abortRef.current = null;
+    }
+  }, [session, settings, appendLog, commitSession, showToast]);
+
+  const handleFindSingleContact = useCallback(
+    async (leadId: string) => {
+      if (!session) return;
+      const target = session.leads.find((l) => l.id === leadId);
+      if (!target) return;
+
+      const geminiKey = settings.geminiApiKey.trim();
+      if (!geminiKey) {
+        showToast('Add a free Google Gemini API key to auto-find contacts, or tap Google/Maps/Justdial.');
+        setSettingsOpen(true);
+        return;
+      }
+
+      setEnrichingLeadId(leadId);
+      appendLog('AC', 'info', `Searching public web contacts for "${target.name}"...`);
+
+      try {
+        const res = await enrichSingleLeadWithGeminiSearch(
+          target,
+          session.areaQuery,
+          geminiKey,
+          settings.geminiModel
+        );
+        commitSession((prev) => {
+          const leads = prev.leads.map((l) => (l.id === leadId ? res.lead : l));
+          return {
+            ...prev,
+            updatedAt: new Date().toISOString(),
+            leads,
+            stats: computeAuditStats(
+              leads,
+              prev.rawElements.length,
+              prev.strippedRecords.length,
+              prev.mergedDuplicates.length
+            ),
+          };
+        });
+        appendLog('AC', res.foundAny ? 'success' : 'info', `${target.name}: ${res.note}`);
+        showToast(res.foundAny ? `Contact updated for ${target.name}` : res.note.slice(0, 72));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Lookup failed';
+        appendLog('AC', 'error', `Contact lookup failed for "${target.name}": ${msg}`);
+        showToast(msg.slice(0, 80));
+      } finally {
+        setEnrichingLeadId(null);
+      }
+    },
+    [session, settings, appendLog, commitSession, showToast]
+  );
+
+  const handleSaveManualContact = useCallback(
+    (leadId: string, patch: ContactPatch) => {
+      commitSession((prev) => {
+        const leads = prev.leads.map((l) =>
+          l.id === leadId
+            ? applyContactPatch(l, patch, 'manual', undefined, 'Updated manually by user')
+            : l
+        );
+        return {
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          leads,
+          stats: computeAuditStats(
+            leads,
+            prev.rawElements.length,
+            prev.strippedRecords.length,
+            prev.mergedDuplicates.length
+          ),
+        };
+      });
+      appendLog('AC', 'success', `Manual contact saved for lead ${leadId}.`);
+      showToast('Contact saved & connect links updated');
+    },
+    [appendLog, commitSession, showToast]
+  );
+
   const handlePrintPdf = useCallback(() => {
     if (!session || session.leads.length === 0) return;
     const jobName = `Biosphere-Audit-${session.areaQuery.replace(/[^a-zA-Z0-9]+/g, '-')}`;
@@ -982,6 +1128,12 @@ export function App() {
                 (hasLeads ? (
                   <LeadExplorer
                     leads={session!.leads}
+                    isEnrichingContacts={isEnrichingContacts}
+                    enrichingLeadId={enrichingLeadId}
+                    hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
+                    onFindContactsBatch={() => void handleFindContactsBatch()}
+                    onFindSingleContact={(id) => void handleFindSingleContact(id)}
+                    onEditContact={(lead) => setEditingLead(lead)}
                     onExportJson={() => session && void exportSessionJson(session)}
                     onExportCsv={() => session && void exportLeadsCsv(session)}
                     onImportJson={handleImportJson}
@@ -1028,6 +1180,12 @@ export function App() {
         settings={settings}
         onUpdateSettings={updateSettings}
         onClose={() => setSettingsOpen(false)}
+      />
+
+      <ContactEditModal
+        lead={editingLead}
+        onSave={handleSaveManualContact}
+        onClose={() => setEditingLead(null)}
       />
 
       {toast && (
