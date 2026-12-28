@@ -95,6 +95,34 @@ export interface InrPricing {
   tier: 'Starter' | 'Growth' | 'Pro';
 }
 
+export type OwnershipType = 'independent' | 'franchise_chain' | 'authorized_dealer';
+
+export interface OwnershipInfo {
+  type: OwnershipType;
+  label: string;
+  confidence: 'high' | 'medium' | 'low';
+  matchedBrand?: string;
+  reason: string;
+  decisionMakerNote: string;
+}
+
+export interface ConnectChannel {
+  type: 'call' | 'whatsapp' | 'email' | 'instagram' | 'facebook' | 'website' | 'walk_in';
+  label: string;
+  value: string;
+  href: string;
+  primary: boolean;
+}
+
+export interface ConnectPlan {
+  bestChannel: string;
+  channels: ConnectChannel[];
+  howToConnect: string;
+  bestTimeHint: string;
+  introMessage: string;
+  hasDirectRemoteContact: boolean;
+}
+
 export interface SolutionBlueprint {
   source: 'gemini' | 'groq' | 'offline_heuristic' | 'sample';
   modelUsed: string;
@@ -104,6 +132,7 @@ export interface SolutionBlueprint {
   howItWorks: string[];
   pricing: InrPricing;
   pitchHook: string;
+  connectPlan?: ConnectPlan;
   generatedAt: string;
 }
 
@@ -112,6 +141,9 @@ export interface ComplianceReport {
   checkedAt: string;
   claimsSanitized: number;
   pricingAdjusted: boolean;
+  franchiseChecked?: boolean;
+  connectChecked?: boolean;
+  contactChannelCount?: number;
   fixesApplied: string[];
   notes: string[];
 }
@@ -125,6 +157,7 @@ export interface AuditLead {
   subcategory: string;
   classificationConfidence: 'high' | 'medium' | 'low';
   classificationReason: string;
+  ownership?: OwnershipInfo;
   lat: number;
   lon: number;
   address: string;

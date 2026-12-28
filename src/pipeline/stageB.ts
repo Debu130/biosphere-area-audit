@@ -1,4 +1,5 @@
 import { formatInr, TAXONOMY_BY_ID } from '../data/taxonomy';
+import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
 import type { AuditLead, LLMProvider, SolutionBlueprint } from '../types/audit';
 
 export const STAGE_B_BATCH_SIZE = 5;
@@ -14,29 +15,41 @@ interface LlmShopOutput {
   monthlyRetainerInr?: number;
   tier?: 'Starter' | 'Growth' | 'Pro';
   pitchHook?: string;
+  howToConnect?: string;
 }
 
 function buildPrompt(batch: AuditLead[], areaName: string): string {
-  const shopPayload = batch.map((s) => ({
-    id: s.id,
-    name: s.name,
-    category: s.categoryName,
-    subcategory: s.subcategory,
-    address: s.address,
-    hasStandaloneWebsite: s.digitalSignals.hasStandaloneWebsite,
-    hasWhatsApp: s.digitalSignals.hasWhatsApp,
-    hasSocial: s.digitalSignals.hasSocial,
-    hasPhone: s.digitalSignals.hasPhone,
-    hasEmail: s.digitalSignals.hasEmail,
-    hasOpeningHours: s.digitalSignals.hasOpeningHours,
-    websiteUrl: s.website ?? null,
-    recommendedBandInr: {
-      setupMin: TAXONOMY_BY_ID[s.categoryId].pricingBand.setupMin,
-      setupMax: TAXONOMY_BY_ID[s.categoryId].pricingBand.setupMax,
-      monthlyMin: TAXONOMY_BY_ID[s.categoryId].pricingBand.monthlyMin,
-      monthlyMax: TAXONOMY_BY_ID[s.categoryId].pricingBand.monthlyMax,
-    },
-  }));
+  const shopPayload = batch.map((s) => {
+    const ownership = s.ownership ?? detectOwnership(s.rawTags, s.name);
+    return {
+      id: s.id,
+      name: s.name,
+      category: s.categoryName,
+      subcategory: s.subcategory,
+      ownershipType: ownership.label,
+      matchedBrand: ownership.matchedBrand ?? null,
+      address: s.address,
+      phone: s.phone ?? null,
+      email: s.email ?? null,
+      whatsapp: s.socials.whatsapp ?? null,
+      instagram: s.socials.instagram ?? null,
+      facebook: s.socials.facebook ?? null,
+      openingHours: s.openingHours ?? null,
+      hasStandaloneWebsite: s.digitalSignals.hasStandaloneWebsite,
+      hasWhatsApp: s.digitalSignals.hasWhatsApp,
+      hasSocial: s.digitalSignals.hasSocial,
+      hasPhone: s.digitalSignals.hasPhone,
+      hasEmail: s.digitalSignals.hasEmail,
+      hasOpeningHours: s.digitalSignals.hasOpeningHours,
+      websiteUrl: s.website ?? null,
+      recommendedBandInr: {
+        setupMin: TAXONOMY_BY_ID[s.categoryId].pricingBand.setupMin,
+        setupMax: TAXONOMY_BY_ID[s.categoryId].pricingBand.setupMax,
+        monthlyMin: TAXONOMY_BY_ID[s.categoryId].pricingBand.monthlyMin,
+        monthlyMax: TAXONOMY_BY_ID[s.categoryId].pricingBand.monthlyMax,
+      },
+    };
+  });
 
   return `You are a practical Solutions Architect at "Biosphere", an AI & Web SaaS startup serving Indian local SMBs in ${areaName}.
 Analyze each shop below and return ONLY valid JSON matching this exact schema:
@@ -51,7 +64,8 @@ Analyze each shop below and return ONLY valid JSON matching this exact schema:
       "setupFeeInr": <realistic integer INR setup fee inside recommendedBandInr>,
       "monthlyRetainerInr": <realistic integer INR monthly fee inside recommendedBandInr>,
       "tier": "Starter" | "Growth" | "Pro",
-      "pitchHook": "<one respectful, practical first outreach sentence referencing their shop name>"
+      "pitchHook": "<one respectful, practical first outreach sentence referencing their shop name>",
+      "howToConnect": "<1-2 practical sentences on how Biosphere should contact this exact shop using ONLY the real phone/email/social/hours listed (or walk-in if none listed), noting franchise authority if applicable>"
     }
   ]
 }
@@ -60,6 +74,7 @@ Rules:
 - Be grounded and tailored to the exact Indian town/SMB context (${areaName}).
 - Keep pricing realistic for Indian Tier-2/Tier-3 local SMBs inside each shop's recommendedBandInr.
 - Every shop MUST include 2-4 digitalGaps, 2-3 deliverables, 2-3 simple operational steps in howItWorks.
+- NEVER invent a phone number, email, WhatsApp, or website that is null in the input.
 - Never promise guaranteed viral growth, overnight results, or #1 rankings.
 
 Shops to architect:
@@ -226,6 +241,12 @@ export function buildOfflineDraftSolution(lead: AuditLead): SolutionBlueprint {
     deliverables.push('Google Maps Profile Optimization & Review Capture Workflow');
   }
 
+  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+  const pitchHook =
+    ownership.type === 'franchise_chain'
+      ? `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby. Does this outlet manage local WhatsApp inquiries & web presence directly? Happy to share a brief 1-page audit.`
+      : `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby and built a simple WhatsApp + web plan to capture more direct customer inquiries without changing how your counter runs.`;
+
   return {
     source: 'offline_heuristic',
     modelUsed: 'biosphere-rule-engine-v1',
@@ -239,7 +260,8 @@ export function buildOfflineDraftSolution(lead: AuditLead): SolutionBlueprint {
       rangeLabel: `${formatInr(setupFeeInr)} setup + ${formatInr(monthlyRetainerInr)}/mo`,
       tier: cat.pricingBand.tier,
     },
-    pitchHook: `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby and built a simple WhatsApp + web plan to capture more direct customer inquiries without changing how your counter runs.`,
+    pitchHook,
+    connectPlan: buildConnectPlan(lead, ownership, pitchHook),
     generatedAt: new Date().toISOString(),
   };
 }
@@ -291,6 +313,11 @@ function normalizeLlmOutput(
       ? item.tier
       : cat.pricingBand.tier;
 
+  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+  const pitchHook =
+    item.pitchHook?.trim() ||
+    `Hello ${lead.name} team — Biosphere prepared a quick digital growth blueprint tailored for ${lead.subcategory.toLowerCase()} businesses in your area.`;
+
   return {
     source: provider,
     modelUsed,
@@ -304,9 +331,8 @@ function normalizeLlmOutput(
       rangeLabel: `${formatInr(setupFeeInr)} setup + ${formatInr(monthlyRetainerInr)}/mo`,
       tier: validTier,
     },
-    pitchHook:
-      item.pitchHook?.trim() ||
-      `Hello ${lead.name} team — Biosphere prepared a quick digital growth blueprint tailored for ${lead.subcategory.toLowerCase()} businesses in your area.`,
+    pitchHook,
+    connectPlan: buildConnectPlan(lead, ownership, pitchHook, item.howToConnect),
     generatedAt: new Date().toISOString(),
   };
 }

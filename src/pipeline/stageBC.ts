@@ -1,4 +1,5 @@
 import { formatInr, TAXONOMY_BY_ID } from '../data/taxonomy';
+import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
 import type { AuditLead, ComplianceReport } from '../types/audit';
 
 const HYPE_REPLACEMENTS: Array<{ regex: RegExp; replacement: string; label: string }> = [
@@ -44,6 +45,9 @@ export interface StageBCSummary {
   flaggedCount: number;
   totalClaimsSanitized: number;
   totalPricesAdjusted: number;
+  franchisesCount: number;
+  directContactCount: number;
+  walkInOnlyCount: number;
 }
 
 export function runStageBC(
@@ -51,12 +55,15 @@ export function runStageBC(
   onLog?: (level: 'info' | 'success' | 'warn', message: string) => void
 ): StageBCSummary {
   const architected = inputLeads.filter((l) => Boolean(l.solution)).length;
-  onLog?.('info', `Stage B-C Compliance Checker started on ${architected} architected leads.`);
+  onLog?.('info', `Stage B-C Compliance Checker started on ${architected} architected leads (claims, INR, franchise & contact check).`);
 
   let approvedCount = 0;
   let flaggedCount = 0;
   let totalClaimsSanitized = 0;
   let totalPricesAdjusted = 0;
+  let franchisesCount = 0;
+  let directContactCount = 0;
+  let walkInOnlyCount = 0;
 
   const checkedLeads = inputLeads.map((lead) => {
     if (!lead.solution) return lead;
@@ -91,6 +98,56 @@ export function runStageBC(
       return r.cleaned;
     });
 
+    // Franchise / ownership check
+    const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+    if (ownership.type === 'franchise_chain') {
+      franchisesCount++;
+      notes.push(
+        `Franchise check: Likely franchise/chain (${ownership.matchedBrand ?? 'brand tag'}) — verify local decision authority.`
+      );
+    } else if (ownership.type === 'authorized_dealer') {
+      notes.push(
+        `Ownership check: Local dealer (${ownership.matchedBrand ?? 'partner brand'}) — typically independent owner.`
+      );
+    }
+
+    // Contact info & "How to Connect" verification
+    const rawHowToConnect = lead.solution.connectPlan?.howToConnect;
+    const howToClean = rawHowToConnect
+      ? sanitizeText(rawHowToConnect, fixesApplied)
+      : { cleaned: '', replacements: 0 };
+    claimsSanitized += howToClean.replacements;
+
+    // Guard against hallucinated phone/email in howToConnect when lead actually lacks them
+    let verifiedHowToConnect = howToClean.cleaned;
+    if (
+      verifiedHowToConnect &&
+      !lead.phone &&
+      !lead.socials.whatsapp &&
+      /\b(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/.test(verifiedHowToConnect)
+    ) {
+      verifiedHowToConnect = '';
+      fixesApplied.push('Removed unverified phone number from outreach instructions');
+    }
+    if (
+      verifiedHowToConnect &&
+      !lead.email &&
+      /\b[^\s@]+@[^\s@]+\.[^\s@]{2,}\b/.test(verifiedHowToConnect)
+    ) {
+      verifiedHowToConnect = '';
+      fixesApplied.push('Removed unverified email address from outreach instructions');
+    }
+
+    const connectPlan = buildConnectPlan(
+      lead,
+      ownership,
+      hookClean.cleaned,
+      verifiedHowToConnect || undefined
+    );
+
+    if (connectPlan.hasDirectRemoteContact) directContactCount++;
+    else walkInOnlyCount++;
+
     // INR Pricing consistency verification
     let setupFeeInr = Math.round(lead.solution.pricing.setupFeeInr);
     let monthlyRetainerInr = Math.round(lead.solution.pricing.monthlyRetainerInr);
@@ -115,7 +172,6 @@ export function runStageBC(
       fixesApplied.push(`Monthly retainer capped to ${formatInr(monthlyRetainerInr)}`);
     }
 
-    // Round cleanly to nearest ₹100
     setupFeeInr = Math.round(setupFeeInr / 100) * 100;
     monthlyRetainerInr = Math.round(monthlyRetainerInr / 100) * 100;
 
@@ -124,14 +180,21 @@ export function runStageBC(
       cleanGaps.length >= 1 &&
       cleanDeliverables.length >= 1 &&
       revClean.cleaned.length >= 15 &&
-      cleanSteps.length >= 2;
+      cleanSteps.length >= 2 &&
+      connectPlan.channels.length >= 1;
 
     if (claimsSanitized === 0 && !pricingAdjusted && hasCoreFields) {
-      notes.push('No exaggerated claims detected; INR quote verified within category band.');
+      notes.unshift('Claims clean · INR verified · Contact & connect plan verified.');
     } else {
-      if (claimsSanitized > 0) notes.push(`Sanitized ${claimsSanitized} overstated phrasing item(s).`);
-      if (pricingAdjusted) notes.push('Adjusted INR estimate to match realistic SMB tier band.');
-      if (!hasCoreFields) notes.push('Missing one or more required solution sections.');
+      if (claimsSanitized > 0) notes.unshift(`Sanitized ${claimsSanitized} overstated phrasing item(s).`);
+      if (pricingAdjusted) notes.unshift('Adjusted INR estimate to realistic SMB tier band.');
+      if (!hasCoreFields) notes.unshift('Missing one or more required solution sections.');
+    }
+
+    if (!connectPlan.hasDirectRemoteContact) {
+      notes.push('No remote contact listed — walk-in map pin recommended.');
+    } else {
+      notes.push(`Best connect: ${connectPlan.bestChannel} (${connectPlan.channels.length} channel(s)).`);
     }
 
     const status: ComplianceReport['status'] = hasCoreFields ? 'B_C_APPROVED' : 'B_C_FLAGGED';
@@ -146,12 +209,16 @@ export function runStageBC(
       checkedAt: new Date().toISOString(),
       claimsSanitized,
       pricingAdjusted,
+      franchiseChecked: true,
+      connectChecked: true,
+      contactChannelCount: connectPlan.channels.length,
       fixesApplied,
       notes,
     };
 
     return {
       ...lead,
+      ownership,
       status,
       solution: {
         ...lead.solution,
@@ -160,6 +227,7 @@ export function runStageBC(
         revenueMechanism: revClean.cleaned,
         howItWorks: cleanSteps,
         pitchHook: hookClean.cleaned,
+        connectPlan,
         pricing: {
           ...lead.solution.pricing,
           setupFeeInr,
@@ -174,7 +242,7 @@ export function runStageBC(
 
   onLog?.(
     'success',
-    `Stage B-C complete: ${approvedCount} B_C_APPROVED · ${flaggedCount} flagged · ${totalClaimsSanitized} claims softened · ${totalPricesAdjusted} INR quotes calibrated.`
+    `Stage B-C complete: ${approvedCount} B_C_APPROVED · ${franchisesCount} franchise/chain · ${directContactCount} direct contact / ${walkInOnlyCount} walk-in only · ${totalClaimsSanitized} claims softened.`
   );
 
   return {
@@ -183,5 +251,8 @@ export function runStageBC(
     flaggedCount,
     totalClaimsSanitized,
     totalPricesAdjusted,
+    franchisesCount,
+    directContactCount,
+    walkInOnlyCount,
   };
 }

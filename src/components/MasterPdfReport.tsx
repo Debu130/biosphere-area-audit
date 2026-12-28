@@ -258,7 +258,10 @@ export function MasterPdfReport({
                 <article key={lead.id} className="pdf-biz-card">
                   <div className="pdf-biz-head">
                     <div>
-                      <div className="pdf-biz-sub">{lead.subcategory}</div>
+                      <div className="pdf-biz-sub">
+                        {lead.subcategory}
+                        {lead.ownership ? ` · ${lead.ownership.label}` : ''}
+                      </div>
                       <h3 className="pdf-biz-name">{lead.name}</h3>
                       <div style={{ fontSize: '0.74rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
                         {lead.address} ·{' '}
@@ -271,6 +274,9 @@ export function MasterPdfReport({
                         {lead.email ?? '—'} · Web:{' '}
                         {lead.digitalSignals.hasStandaloneWebsite ? lead.website : 'None'} · WhatsApp:{' '}
                         {lead.socials.whatsapp ?? 'None'}
+                        {lead.socials.instagram ? ` · IG: ${lead.socials.instagram}` : ''}
+                        {lead.socials.facebook ? ` · FB: ${lead.socials.facebook}` : ''}
+                        {lead.openingHours ? ` · Hours: ${lead.openingHours}` : ''}
                       </div>
                     </div>
                     <span
@@ -312,6 +318,29 @@ export function MasterPdfReport({
                           </ol>
                         </div>
                       </div>
+
+                      {lead.solution.connectPlan && (
+                        <div
+                          style={{
+                            marginTop: 8,
+                            padding: '8px 10px',
+                            borderRadius: 6,
+                            background: '#f8f9fa',
+                            fontSize: '0.74rem',
+                            color: '#3c4043',
+                          }}
+                        >
+                          <strong>
+                            How to Connect (Best: {lead.solution.connectPlan.bestChannel}
+                            {lead.ownership ? ` · ${lead.ownership.label}` : ''}):
+                          </strong>{' '}
+                          {lead.solution.connectPlan.howToConnect}{' '}
+                          <span style={{ color: '#5f6368' }}>
+                            ({lead.solution.connectPlan.bestTimeHint}
+                            {lead.ownership ? ` ${lead.ownership.decisionMakerNote}` : ''})
+                          </span>
+                        </div>
+                      )}
 
                       <div className="pdf-biz-footer">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--ink-muted)' }}>

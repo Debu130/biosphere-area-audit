@@ -239,6 +239,36 @@ export function LeadExplorer({
                     <div style={{ minWidth: 0 }}>
                       <div className="lead-cat">
                         {String(lead.categoryId).padStart(2, '0')} · {lead.subcategory}
+                        {lead.ownership && (
+                          <span
+                            style={{
+                              marginLeft: 6,
+                              padding: '1px 7px',
+                              borderRadius: 999,
+                              fontSize: '0.68rem',
+                              fontWeight: 600,
+                              background:
+                                lead.ownership.type === 'franchise_chain'
+                                  ? 'var(--warn-bg)'
+                                  : lead.ownership.type === 'authorized_dealer'
+                                    ? 'var(--info-bg)'
+                                    : 'var(--bg-tonal)',
+                              color:
+                                lead.ownership.type === 'franchise_chain'
+                                  ? 'var(--warn-ink)'
+                                  : lead.ownership.type === 'authorized_dealer'
+                                    ? 'var(--info-ink)'
+                                    : 'var(--ink-secondary)',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {lead.ownership.type === 'franchise_chain'
+                              ? 'Franchise / Chain'
+                              : lead.ownership.type === 'authorized_dealer'
+                                ? 'Brand Dealer'
+                                : 'Independent'}
+                          </span>
+                        )}
                       </div>
                       <h3 className="lead-name">{lead.name}</h3>
                     </div>
@@ -334,6 +364,50 @@ export function LeadExplorer({
                               ))}
                             </ol>
                           </div>
+
+                          {lead.solution.connectPlan && (
+                            <div>
+                              <div className="lead-block-title">
+                                How to connect · Best: {lead.solution.connectPlan.bestChannel}
+                              </div>
+                              <p style={{ color: 'var(--ink-primary)', marginBottom: 6 }}>
+                                {lead.solution.connectPlan.howToConnect}
+                              </p>
+                              <p style={{ color: 'var(--ink-secondary)', fontSize: '0.77rem', marginBottom: 8 }}>
+                                {lead.solution.connectPlan.bestTimeHint}
+                                {lead.ownership ? ` · ${lead.ownership.label}: ${lead.ownership.decisionMakerNote}` : ''}
+                              </p>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                                {lead.solution.connectPlan.channels.map((ch, idx) => (
+                                  <a
+                                    key={`${ch.type}-${idx}`}
+                                    href={ch.href}
+                                    target={ch.type === 'call' || ch.type === 'email' ? undefined : '_blank'}
+                                    rel={ch.type === 'call' || ch.type === 'email' ? undefined : 'noreferrer'}
+                                    className={`chip-btn ${ch.primary ? 'active' : ''}`}
+                                    style={{ minHeight: 30, fontSize: '0.75rem', textDecoration: 'none' }}
+                                  >
+                                    <span>{ch.label}</span>
+                                    <ExternalLink size={10} />
+                                  </a>
+                                ))}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: '0.76rem',
+                                  color: 'var(--ink-secondary)',
+                                  padding: '8px 10px',
+                                  borderRadius: 8,
+                                  background: 'var(--bg-surface)',
+                                  border: '1px solid var(--line-subtle)',
+                                }}
+                              >
+                                <strong style={{ color: 'var(--ink-primary)' }}>Intro message: </strong>
+                                {lead.solution.connectPlan.introMessage}
+                              </div>
+                            </div>
+                          )}
+
                           {lead.compliance && (
                             <div className="compliance-note">
                               <ShieldCheck size={14} color="#137333" />
@@ -401,11 +475,20 @@ export function LeadExplorer({
                     </td>
                     <td>
                       <strong>{lead.name}</strong>
+                      {lead.ownership && (
+                        <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
+                          {lead.ownership.label}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <div>{lead.phone ?? '—'}</div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                        {lead.digitalSignals.hasStandaloneWebsite ? lead.website : 'No website'}
+                        {lead.solution?.connectPlan
+                          ? `Best: ${lead.solution.connectPlan.bestChannel}`
+                          : lead.digitalSignals.hasStandaloneWebsite
+                            ? lead.website
+                            : 'No website'}
                       </div>
                     </td>
                     <td>

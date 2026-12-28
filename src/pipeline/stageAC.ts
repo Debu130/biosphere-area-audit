@@ -1,4 +1,5 @@
 import { SMB_TAXONOMY, TAXONOMY_BY_ID } from '../data/taxonomy';
+import { detectOwnership } from './ownershipAndConnect';
 import type {
   AuditLead,
   DigitalSignals,
@@ -468,6 +469,7 @@ export function runStageAC(
     }
 
     const classification = classifyBusiness(tags, name);
+    const ownership = detectOwnership(tags, name);
     const digitalSignals = computeDigitalSignals(website, socials, phone, email, openingHours);
 
     keptLeads.push({
@@ -479,6 +481,7 @@ export function runStageAC(
       subcategory: classification.subcategory,
       classificationConfidence: classification.confidence,
       classificationReason: classification.reason,
+      ownership,
       lat: coords.lat,
       lon: coords.lon,
       address,
