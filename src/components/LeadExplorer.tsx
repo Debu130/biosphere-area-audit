@@ -1,13 +1,16 @@
 import {
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
   Globe,
   LayoutGrid,
   List,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
@@ -17,7 +20,9 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { formatInr, SMB_TAXONOMY } from '../data/taxonomy';
+import { toWhatsAppDigits } from '../pipeline/ownershipAndConnect';
 import type { AuditLead } from '../types/audit';
+import { openExternalUrl } from '../utils/nativeBridge';
 
 interface LeadExplorerProps {
   leads: AuditLead[];
@@ -39,6 +44,7 @@ export function LeadExplorer({
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('all');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const toggleExpand = (id: string) => {
@@ -48,6 +54,35 @@ export function LeadExplorer({
       else next.add(id);
       return next;
     });
+  };
+
+  const handleOpenLink = (e: React.MouseEvent, url: string) => {
+    e.preventDefault();
+    void openExternalUrl(url);
+  };
+
+  const handleCopyText = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(key);
+      window.setTimeout(() => setCopiedId((cur) => (cur === key ? null : cur)), 1600);
+    } catch {
+      // Fallback for restricted WebViews
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        setCopiedId(key);
+        window.setTimeout(() => setCopiedId((cur) => (cur === key ? null : cur)), 1600);
+      } catch {
+        // Ignore
+      }
+      document.body.removeChild(ta);
+    }
   };
 
   const countsByCategory = useMemo(() => {
@@ -72,6 +107,7 @@ export function LeadExplorer({
         lead.subcategory,
         lead.address,
         lead.phone ?? '',
+        lead.ownership?.label ?? '',
         lead.solution?.deliverables.join(' ') ?? '',
         lead.solution?.digitalGaps.join(' ') ?? '',
       ]
@@ -231,7 +267,17 @@ export function LeadExplorer({
           <div className="leads-grid">
             {filteredLeads.map((lead) => {
               const isExpanded = expandedIds.has(lead.id);
-              const osmMapUrl = `https://www.openstreetmap.org/?mlat=${lead.lat}&mlon=${lead.lon}#map=18/${lead.lat}/${lead.lon}`;
+              const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`;
+              const dialHref = lead.phone ? `tel:${lead.phone.replace(/[^+\d]/g, '')}` : '';
+              const waDigits = (lead.socials.whatsapp || lead.phone)
+                ? toWhatsAppDigits(lead.socials.whatsapp || lead.phone || '')
+                : null;
+              const introText =
+                lead.solution?.connectPlan?.introMessage ??
+                `Hi ${lead.name} team — we'd love to share a quick local digital audit.`;
+              const waHref = waDigits
+                ? `https://wa.me/${waDigits}?text=${encodeURIComponent(introText)}`
+                : '';
 
               return (
                 <article key={lead.id} className="lead-card">
@@ -284,36 +330,83 @@ export function LeadExplorer({
                     )}
                   </div>
 
+                  {/* Directly clickable contact row (uses native Android intents inside APK!) */}
                   <div className="lead-meta">
-                    <span className={`lead-meta-item ${lead.phone ? '' : 'missing'}`}>
-                      <Phone size={13} />
-                      <span>{lead.phone ?? 'No phone'}</span>
-                    </span>
-                    <span className={`lead-meta-item ${lead.digitalSignals.hasStandaloneWebsite ? '' : 'missing'}`}>
-                      <Globe size={13} />
-                      <span>
-                        {lead.website ? (
-                          <a href={lead.website} target="_blank" rel="noreferrer">
-                            Website
-                          </a>
-                        ) : (
-                          'No website'
-                        )}
+                    {lead.phone ? (
+                      <a
+                        className="lead-meta-item"
+                        href={dialHref}
+                        onClick={(e) => handleOpenLink(e, dialHref)}
+                      >
+                        <Phone size={13} />
+                        <span>{lead.phone}</span>
+                      </a>
+                    ) : (
+                      <span className="lead-meta-item missing">
+                        <Phone size={13} />
+                        <span>No phone</span>
                       </span>
-                    </span>
-                    <span className={`lead-meta-item ${lead.socials.whatsapp ? '' : 'missing'}`}>
-                      <MessageCircle size={13} />
-                      <span>{lead.socials.whatsapp ? 'WhatsApp' : 'No WhatsApp'}</span>
-                    </span>
+                    )}
+
+                    {waHref ? (
+                      <a
+                        className="lead-meta-item"
+                        href={waHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => handleOpenLink(e, waHref)}
+                        style={{ color: 'var(--brand-ink)', fontWeight: 500 }}
+                      >
+                        <MessageCircle size={13} />
+                        <span>{lead.socials.whatsapp ? 'WhatsApp' : 'WA (mobile)'}</span>
+                      </a>
+                    ) : (
+                      <span className="lead-meta-item missing">
+                        <MessageCircle size={13} />
+                        <span>No WhatsApp</span>
+                      </span>
+                    )}
+
+                    {lead.email && (
+                      <a
+                        className="lead-meta-item"
+                        href={`mailto:${lead.email}`}
+                        onClick={(e) => handleOpenLink(e, `mailto:${lead.email}`)}
+                      >
+                        <Mail size={13} />
+                        <span>{lead.email}</span>
+                      </a>
+                    )}
+
+                    {lead.website ? (
+                      <a
+                        className="lead-meta-item"
+                        href={lead.website}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => handleOpenLink(e, lead.website!)}
+                      >
+                        <Globe size={13} />
+                        <span>Website</span>
+                      </a>
+                    ) : (
+                      <span className="lead-meta-item missing">
+                        <Globe size={13} />
+                        <span>No website</span>
+                      </span>
+                    )}
+
                     <span className="lead-meta-item">
                       <MapPin size={13} />
                       <span>{lead.address}</span>
                     </span>
+
                     <a
                       className="lead-meta-item mono"
-                      href={osmMapUrl}
+                      href={mapsUrl}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={(e) => handleOpenLink(e, mapsUrl)}
                       style={{ fontSize: '0.74rem' }}
                     >
                       <span>
@@ -384,6 +477,7 @@ export function LeadExplorer({
                                     href={ch.href}
                                     target={ch.type === 'call' || ch.type === 'email' ? undefined : '_blank'}
                                     rel={ch.type === 'call' || ch.type === 'email' ? undefined : 'noreferrer'}
+                                    onClick={(e) => handleOpenLink(e, ch.href)}
                                     className={`chip-btn ${ch.primary ? 'active' : ''}`}
                                     style={{ minHeight: 30, fontSize: '0.75rem', textDecoration: 'none' }}
                                   >
@@ -391,6 +485,17 @@ export function LeadExplorer({
                                     <ExternalLink size={10} />
                                   </a>
                                 ))}
+                                {lead.phone && (
+                                  <button
+                                    type="button"
+                                    className="chip-btn"
+                                    style={{ minHeight: 30, fontSize: '0.75rem' }}
+                                    onClick={() => void handleCopyText(`ph-${lead.id}`, lead.phone!)}
+                                  >
+                                    {copiedId === `ph-${lead.id}` ? <Check size={11} /> : <Copy size={11} />}
+                                    <span>{copiedId === `ph-${lead.id}` ? 'Phone copied' : 'Copy phone'}</span>
+                                  </button>
+                                )}
                               </div>
                               <div
                                 style={{
@@ -400,10 +505,30 @@ export function LeadExplorer({
                                   borderRadius: 8,
                                   background: 'var(--bg-surface)',
                                   border: '1px solid var(--line-subtle)',
+                                  display: 'flex',
+                                  alignItems: 'flex-start',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
                                 }}
                               >
-                                <strong style={{ color: 'var(--ink-primary)' }}>Intro message: </strong>
-                                {lead.solution.connectPlan.introMessage}
+                                <div>
+                                  <strong style={{ color: 'var(--ink-primary)' }}>Intro message: </strong>
+                                  {lead.solution.connectPlan.introMessage}
+                                </div>
+                                <button
+                                  type="button"
+                                  className="input-mini-btn"
+                                  style={{ width: 28, height: 28, flexShrink: 0 }}
+                                  aria-label="Copy intro message"
+                                  onClick={() =>
+                                    void handleCopyText(
+                                      `msg-${lead.id}`,
+                                      lead.solution!.connectPlan!.introMessage
+                                    )
+                                  }
+                                >
+                                  {copiedId === `msg-${lead.id}` ? <Check size={13} color="#137333" /> : <Copy size={13} />}
+                                </button>
                               </div>
                             </div>
                           )}
@@ -482,7 +607,18 @@ export function LeadExplorer({
                       )}
                     </td>
                     <td>
-                      <div>{lead.phone ?? '—'}</div>
+                      <div>
+                        {lead.phone ? (
+                          <a
+                            href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`}
+                            onClick={(e) => handleOpenLink(e, `tel:${lead.phone!.replace(/[^+\d]/g, '')}`)}
+                          >
+                            {lead.phone}
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
                         {lead.solution?.connectPlan
                           ? `Best: ${lead.solution.connectPlan.bestChannel}`
@@ -493,9 +629,21 @@ export function LeadExplorer({
                     </td>
                     <td>
                       <div>{lead.address}</div>
-                      <div className="mono" style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
+                      <a
+                        className="mono"
+                        href={`https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) =>
+                          handleOpenLink(
+                            e,
+                            `https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`
+                          )
+                        }
+                        style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}
+                      >
                         {lead.lat.toFixed(4)}, {lead.lon.toFixed(4)}
-                      </div>
+                      </a>
                     </td>
                     <td className="mono">
                       {lead.solution ? (

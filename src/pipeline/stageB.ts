@@ -344,6 +344,7 @@ export interface StageBOptions {
   areaName: string;
   maxShops: number;
   offlineMode?: boolean;
+  forceRerun?: boolean;
   onLog: (level: 'info' | 'success' | 'warn' | 'error', message: string) => void;
   onProgress: (progress: number, detail: string) => void;
   onBatchUpdated: (updatedLeads: AuditLead[]) => void;
@@ -358,7 +359,12 @@ export async function runStageB(
   const pendingIndices: number[] = [];
 
   for (let i = 0; i < leads.length; i++) {
-    if (!leads[i].solution || (options.offlineMode === false && leads[i].solution?.source === 'offline_heuristic')) {
+    if (
+      options.forceRerun ||
+      !leads[i].solution ||
+      (options.offlineMode === false &&
+        (leads[i].solution?.source === 'offline_heuristic' || leads[i].solution?.source === 'sample'))
+    ) {
       pendingIndices.push(i);
     }
   }

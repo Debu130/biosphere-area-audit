@@ -114,15 +114,18 @@ function detectNoiseReason(tags: Record<string, string>, name: string): string |
   return null;
 }
 
-function normalizePhone(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  const first = raw.split(/[;/,]/)[0]?.trim();
-  if (!first) return undefined;
-  const digits = first.replace(/\D/g, '');
+function normalizeSinglePhone(raw: string): string | undefined {
+  const cleaned = raw.trim();
+  if (!cleaned) return undefined;
+  const digits = cleaned.replace(/\D/g, '');
   if (digits.length === 10 && /^[6-9]/.test(digits)) {
     return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
   }
-  if (digits.length === 12 && digits.startsWith('91')) {
+  if (digits.length === 11 && digits.startsWith('0') && /^[6-9]/.test(digits[1])) {
+    const local = digits.slice(1);
+    return `+91 ${local.slice(0, 5)} ${local.slice(5)}`;
+  }
+  if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits[2])) {
     const local = digits.slice(2);
     return `+91 ${local.slice(0, 5)} ${local.slice(5)}`;
   }
@@ -130,9 +133,18 @@ function normalizePhone(raw: string | undefined): string | undefined {
     return digits;
   }
   if (digits.length >= 7 && digits.length <= 15) {
-    return first;
+    return cleaned;
   }
   return undefined;
+}
+
+function normalizePhone(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const parts = raw.split(/[;/,]/).map((p) => normalizeSinglePhone(p)).filter((p): p is string => Boolean(p));
+  if (parts.length === 0) return undefined;
+  // Prefer mobile (+91 9/8/7/6...) when multiple numbers are listed so WhatsApp + Call both work
+  const mobile = parts.find((p) => /^\+91 [6-9]/.test(p));
+  return mobile ?? parts[0];
 }
 
 function normalizeEmail(raw: string | undefined): string | undefined {
@@ -161,8 +173,8 @@ function isSocialOnlyUrl(url: string | undefined): boolean {
 function extractSocials(tags: Record<string, string>, website: string | undefined): SocialLinks {
   const socials: SocialLinks = {};
   const ig = tags['contact:instagram'] || tags.instagram;
-  const fb = tags['contact:facebook'] || tags.facebook;
-  const wa = tags['contact:whatsapp'] || tags.whatsapp;
+  const fb = tags['contact:facebook'] || tags.facebook || tags['contact:fb'];
+  const wa = tags['contact:whatsapp'] || tags.whatsapp || tags['phone:whatsapp'];
 
   if (ig) socials.instagram = ig.trim();
   if (fb) socials.facebook = fb.trim();
@@ -407,9 +419,19 @@ export function runStageAC(
       continue;
     }
 
-    const phone = normalizePhone(tags['contact:phone'] || tags.phone || tags['contact:mobile'] || tags.mobile);
+    const phone = normalizePhone(
+      tags['contact:phone'] ||
+        tags.phone ||
+        tags['contact:mobile'] ||
+        tags.mobile ||
+        tags['phone:mobile'] ||
+        tags['contact:telephone'] ||
+        tags.telephone
+    );
     const email = normalizeEmail(tags['contact:email'] || tags.email);
-    const website = normalizeUrl(tags['contact:website'] || tags.website || tags.url);
+    const website = normalizeUrl(
+      tags['contact:website'] || tags.website || tags.url || tags['contact:url'] || tags['website:menu']
+    );
     const socials = extractSocials(tags, website);
     const address = buildAddress(tags, fallbackArea);
     const openingHours = tags.opening_hours?.trim() || undefined;

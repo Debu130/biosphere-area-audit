@@ -1,4 +1,4 @@
-import { CheckCircle2, Globe2, Printer, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Printer, ShieldCheck } from 'lucide-react';
 import { formatInr, SMB_TAXONOMY } from '../data/taxonomy';
 import type { AuditLead, AuditSession } from '../types/audit';
 
@@ -74,8 +74,14 @@ export function MasterPdfReport({
             <div className="pdf-cover-area">{session.geocodedArea?.displayName ?? session.areaQuery}</div>
           </div>
           <div style={{ textAlign: 'right', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, color: '#0f6a4a' }}>
-              <Globe2 size={16} />
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 700, color: '#202124' }}>
+              <img
+                src="./biosphere-logo.png"
+                alt="Biosphere"
+                width={22}
+                height={22}
+                style={{ borderRadius: 6, display: 'block' }}
+              />
               <span>BIOSPHERE</span>
             </div>
             <div>{auditDate}</div>

@@ -1,5 +1,4 @@
 import {
-  Globe2,
   KeyRound,
   Play,
   Printer,
@@ -50,9 +49,13 @@ export function TopControlBar({
           onClick={onGoHome}
           aria-label="Biosphere Area Audit home"
         >
-          <span className="brand-mark" aria-hidden="true">
-            <Globe2 size={18} strokeWidth={2.1} />
-          </span>
+          <img
+            src="./biosphere-logo.png"
+            alt="Biosphere"
+            width={34}
+            height={34}
+            style={{ borderRadius: 9, display: 'block', flexShrink: 0 }}
+          />
           <span className="brand-wordmark">
             <span className="brand-title">Biosphere</span>
             <span className="brand-tag">Area Audit</span>

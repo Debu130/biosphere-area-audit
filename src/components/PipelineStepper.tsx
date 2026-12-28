@@ -4,6 +4,7 @@ import {
   Cpu,
   Loader2,
   Pause,
+  Play,
   Sparkles,
 } from 'lucide-react';
 import type { AuditStats, PipelineStageId, StageState } from '../types/audit';
@@ -12,9 +13,16 @@ interface PipelineStepperProps {
   stageStates: Record<PipelineStageId, StageState>;
   stats: AuditStats;
   isRunning: boolean;
+  hasRawElements: boolean;
+  hasLeads: boolean;
+  hasArchitectedLeads: boolean;
   pendingBCount: number;
   hasActiveKey: boolean;
-  onRunStageBAndBC: (offlineMode: boolean) => void;
+  onRunStageA: () => void;
+  onRunStageAC: () => void;
+  onRunStageB: (offlineMode: boolean) => void;
+  onRunStageBC: () => void;
+  onOpenPdf: () => void;
   onOpenSettings: () => void;
 }
 
@@ -45,11 +53,108 @@ export function PipelineStepper({
   stageStates,
   stats,
   isRunning,
+  hasRawElements,
+  hasLeads,
+  hasArchitectedLeads,
   pendingBCount,
   hasActiveKey,
-  onRunStageBAndBC,
+  onRunStageA,
+  onRunStageAC,
+  onRunStageB,
+  onRunStageBC,
+  onOpenPdf,
   onOpenSettings,
 }: PipelineStepperProps) {
+  const renderStageAction = (id: PipelineStageId) => {
+    const style = { minHeight: 26, padding: '0 9px', fontSize: '0.7rem', marginTop: 2 } as const;
+    switch (id) {
+      case 'A':
+        return (
+          <button
+            id="btn-run-stage-a"
+            type="button"
+            className="btn btn-tonal btn-sm"
+            style={style}
+            disabled={isRunning}
+            onClick={onRunStageA}
+          >
+            <Play size={10} fill="currentColor" />
+            <span>{hasRawElements ? 'Re-run A' : 'Run A'}</span>
+          </button>
+        );
+      case 'AC':
+        return (
+          <button
+            id="btn-run-stage-ac"
+            type="button"
+            className="btn btn-tonal btn-sm"
+            style={style}
+            disabled={isRunning || !hasRawElements}
+            onClick={onRunStageAC}
+          >
+            <Play size={10} fill="currentColor" />
+            <span>{hasLeads ? 'Re-run A-C' : 'Run A-C'}</span>
+          </button>
+        );
+      case 'B':
+        return (
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+            <button
+              id="btn-run-stage-b"
+              type="button"
+              className="btn btn-tonal-brand btn-sm"
+              style={{ ...style, marginTop: 0 }}
+              disabled={isRunning || !hasLeads}
+              onClick={() => (hasActiveKey ? onRunStageB(false) : onOpenSettings())}
+              title={hasActiveKey ? 'Run Stage B using free LLM API' : 'Add free Gemini/Groq API key'}
+            >
+              <Sparkles size={10} />
+              <span>{hasActiveKey ? (pendingBCount > 0 ? `Run B` : 'Re-run B') : 'Key for B'}</span>
+            </button>
+            <button
+              id="btn-run-stage-b-offline"
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ ...style, marginTop: 0, padding: '0 7px' }}
+              disabled={isRunning || !hasLeads}
+              onClick={() => onRunStageB(true)}
+              title="Draft Stage B with offline rules (no API key)"
+            >
+              <Cpu size={10} />
+              <span>Draft</span>
+            </button>
+          </div>
+        );
+      case 'BC':
+        return (
+          <button
+            id="btn-run-stage-bc"
+            type="button"
+            className="btn btn-tonal btn-sm"
+            style={style}
+            disabled={isRunning || !hasArchitectedLeads}
+            onClick={onRunStageBC}
+          >
+            <Play size={10} fill="currentColor" />
+            <span>{stageStates.BC.status === 'completed' ? 'Re-run B-C' : 'Run B-C'}</span>
+          </button>
+        );
+      case 'PDF':
+        return (
+          <button
+            id="btn-run-stage-pdf"
+            type="button"
+            className="btn btn-tonal btn-sm"
+            style={style}
+            disabled={!hasLeads}
+            onClick={onOpenPdf}
+          >
+            <span>Open PDF</span>
+          </button>
+        );
+    }
+  };
+
   return (
     <section className="surface-card stepper-card no-print" aria-label="5-Stage Pipeline Progress">
       <div className="stepper-top">
@@ -61,40 +166,9 @@ export function PipelineStepper({
             </span>
           )}
         </div>
-
-        {pendingBCount > 0 && !isRunning && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            {hasActiveKey ? (
-              <button
-                id="btn-resume-llm-b"
-                type="button"
-                className="btn btn-tonal-brand btn-sm"
-                onClick={() => onRunStageBAndBC(false)}
-              >
-                <Sparkles size={14} />
-                <span>Architect {pendingBCount}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-tonal btn-sm"
-                onClick={onOpenSettings}
-              >
-                <Sparkles size={14} />
-                <span>Add API key</span>
-              </button>
-            )}
-            <button
-              id="btn-draft-offline-b"
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onRunStageBAndBC(true)}
-            >
-              <Cpu size={14} />
-              <span>Offline draft</span>
-            </button>
-          </div>
-        )}
+        <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+          Run any stage individually below
+        </span>
       </div>
 
       <div className="stepper-rail">
@@ -117,6 +191,7 @@ export function PipelineStepper({
               <div className="step-detail" title={st.detail}>
                 {st.detail}
               </div>
+              {renderStageAction(meta.id)}
             </div>
           );
         })}

@@ -158,10 +158,13 @@ function toDialHref(phone: string): string {
   return `tel:${cleaned}`;
 }
 
-function toWhatsAppDigits(phoneOrWa: string): string | null {
+export function toWhatsAppDigits(phoneOrWa: string): string | null {
   const digits = phoneOrWa.replace(/\D/g, '');
   if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
-  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  if (digits.length === 11 && digits.startsWith('0') && /^[6-9]/.test(digits[1])) return `91${digits.slice(1)}`;
+  if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits[2])) return digits;
+  // Do NOT treat 12-digit Indian landlines (9133...) as WhatsApp mobile numbers
+  if (digits.length === 12 && digits.startsWith('91')) return null;
   if (digits.length >= 11 && digits.length <= 15) return digits;
   return null;
 }

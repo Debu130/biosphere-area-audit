@@ -411,9 +411,132 @@ export function App() {
     }
   }, [areaQuery, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]);
 
-  const handleRunStageBAndBC = useCallback(
+  // Individual Stage A runner (Nominatim + 5-batch Overpass ONLY)
+  const handleRunStageAOnly = useCallback(async () => {
+    const trimmedArea = areaQuery.trim();
+    if (!trimmedArea) {
+      showToast('Enter a target town or city first.');
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsRunning(true);
+
+    const now = new Date().toISOString();
+    const baseSession: AuditSession = {
+      id: session?.id ?? `audit-${Date.now()}`,
+      createdAt: session?.createdAt ?? now,
+      updatedAt: now,
+      isSampleData: false,
+      areaQuery: trimmedArea,
+      providerUsed: activeApiKey ? settings.provider : 'offline_heuristic',
+      modelUsed: activeApiKey ? activeModel : 'pending-llm-key',
+      rawElements: [],
+      strippedRecords: [],
+      mergedDuplicates: [],
+      leads: [],
+      stageStates: {
+        ...createEmptyStageStates(),
+        A: { status: 'running', progress: 4, detail: 'Geocoding area...', startedAt: now },
+      },
+      stats: computeAuditStats([], 0, 0, 0),
+    };
+    setSession(baseSession);
+    saveSession(baseSession);
+
+    try {
+      const stageAResult = await runStageA(
+        trimmedArea,
+        settings.radiusKm,
+        {
+          onLog: (lvl, msg) => appendLog('A', lvl, msg),
+          onProgress: (progress, detail) =>
+            setStageState('A', { status: 'running', progress, detail }),
+        },
+        controller.signal
+      );
+
+      commitSession((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        geocodedArea: stageAResult.geocodedArea,
+        rawElements: stageAResult.rawElements,
+        stats: computeAuditStats([], stageAResult.rawElements.length, 0, 0),
+        stageStates: {
+          ...createEmptyStageStates(),
+          A: {
+            status: 'completed',
+            progress: 100,
+            detail: `${stageAResult.rawElements.length} elements`,
+            completedAt: new Date().toISOString(),
+          },
+          AC: { status: 'idle', progress: 0, detail: 'Ready to run A-C' },
+        },
+      }));
+      showToast(`Stage A complete: ${stageAResult.rawElements.length} raw OSM elements`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        appendLog('A', 'warn', 'Stage A stopped by user.');
+        setStageState('A', { status: 'paused', detail: 'Stopped' });
+      } else {
+        const message = err instanceof Error ? err.message : 'Stage A error';
+        appendLog('A', 'error', message);
+        setStageState('A', { status: 'error', detail: message.slice(0, 60) });
+        showToast(message.slice(0, 72));
+      }
+    } finally {
+      setIsRunning(false);
+      abortRef.current = null;
+    }
+  }, [areaQuery, session, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]);
+
+  // Individual Stage A-C runner (noise stripping, dedup, normalize, 20-cat classify, franchise detect)
+  const handleRunStageACOnly = useCallback(() => {
+    if (!session || session.rawElements.length === 0) {
+      showToast('Run Stage A first (no raw OSM elements loaded).');
+      return;
+    }
+    setStageState('AC', { status: 'running', progress: 30, detail: 'Auditing & classifying...' });
+    const fallback = session.geocodedArea?.displayName.split(',')[0] || session.areaQuery;
+    const acResult = runStageAC(session.rawElements, fallback, (lvl, msg) => appendLog('AC', lvl, msg));
+    const now = new Date().toISOString();
+
+    commitSession((prev) => ({
+      ...prev,
+      updatedAt: now,
+      strippedRecords: acResult.strippedRecords,
+      mergedDuplicates: acResult.mergedDuplicates,
+      leads: acResult.leads,
+      stats: computeAuditStats(
+        acResult.leads,
+        prev.rawElements.length,
+        acResult.strippedRecords.length,
+        acResult.mergedDuplicates.length
+      ),
+      stageStates: {
+        ...prev.stageStates,
+        AC: {
+          status: 'completed',
+          progress: 100,
+          detail: `${acResult.leads.length} kept · ${acResult.strippedRecords.length} stripped`,
+          completedAt: now,
+        },
+        B: { status: 'idle', progress: 0, detail: 'Ready to run B' },
+        BC: { status: 'idle', progress: 0, detail: 'Waiting on Stage B' },
+        PDF: { status: 'completed', progress: 100, detail: 'Directory ready' },
+      },
+    }));
+    showToast(`Stage A-C complete: ${acResult.leads.length} approved leads`);
+  }, [session, appendLog, commitSession, setStageState, showToast]);
+
+  // Individual Stage B runner (LLM batches of 5 OR offline rule draft)
+  const handleRunStageBOnly = useCallback(
     async (offlineMode: boolean) => {
-      if (!session || session.leads.length === 0) return;
+      if (!session || session.leads.length === 0) {
+        showToast('Run Stage A-C first to approve SMB leads.');
+        return;
+      }
       if (!offlineMode && !activeApiKey) {
         setSettingsOpen(true);
         return;
@@ -422,6 +545,11 @@ export function App() {
       const controller = new AbortController();
       abortRef.current = controller;
       setIsRunning(true);
+
+      const pendingCount = session.leads.filter(
+        (l) => !l.solution || (!offlineMode && (l.solution.source === 'offline_heuristic' || l.solution.source === 'sample'))
+      ).length;
+      const forceRerun = pendingCount === 0;
 
       try {
         setStageState('B', {
@@ -439,6 +567,7 @@ export function App() {
             areaName: session.areaQuery,
             maxShops: settings.maxShopsForLlm,
             offlineMode,
+            forceRerun,
             onLog: (lvl, msg) => appendLog('B', lvl, msg),
             onProgress: (progress, detail) =>
               setStageState('B', { status: 'running', progress, detail }),
@@ -459,16 +588,14 @@ export function App() {
           controller.signal
         );
 
-        const bcResult = runStageBC(updatedLeads, (lvl, msg) => appendLog('BC', lvl, msg));
-
         commitSession((prev) => ({
           ...prev,
           updatedAt: new Date().toISOString(),
           providerUsed: offlineMode ? 'offline_heuristic' : settings.provider,
           modelUsed: offlineMode ? 'biosphere-rule-engine-v1' : activeModel,
-          leads: bcResult.leads,
+          leads: updatedLeads,
           stats: computeAuditStats(
-            bcResult.leads,
+            updatedLeads,
             prev.rawElements.length,
             prev.strippedRecords.length,
             prev.mergedDuplicates.length
@@ -478,25 +605,14 @@ export function App() {
             B: {
               status: 'completed',
               progress: 100,
-              detail: `${bcResult.leads.filter((l) => l.solution).length} architected`,
+              detail: `${updatedLeads.filter((l) => l.solution).length} architected`,
               completedAt: new Date().toISOString(),
             },
-            BC: {
-              status: 'completed',
-              progress: 100,
-              detail: `${bcResult.approvedCount} verified · ${bcResult.totalClaimsSanitized} softened`,
-              completedAt: new Date().toISOString(),
-            },
-            PDF: {
-              status: 'completed',
-              progress: 100,
-              detail: 'Ready for PDF',
-              completedAt: new Date().toISOString(),
-            },
+            BC: { status: 'idle', progress: 0, detail: 'Ready to run B-C' },
           },
         }));
 
-        showToast(`${bcResult.approvedCount} leads verified`);
+        showToast(`Stage B complete: ${updatedLeads.filter((l) => l.solution).length} blueprints ready`);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Stage B error';
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -514,6 +630,45 @@ export function App() {
     },
     [session, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]
   );
+
+  // Individual Stage B-C runner (compliance, INR, franchise check, contact/connect check)
+  const handleRunStageBCOnly = useCallback(() => {
+    if (!session || !session.leads.some((l) => Boolean(l.solution))) {
+      showToast('Run Stage B first to generate solutions.');
+      return;
+    }
+    setStageState('BC', { status: 'running', progress: 40, detail: 'Verifying claims, INR & connect...' });
+    const bcResult = runStageBC(session.leads, (lvl, msg) => appendLog('BC', lvl, msg));
+    const now = new Date().toISOString();
+
+    commitSession((prev) => ({
+      ...prev,
+      updatedAt: now,
+      leads: bcResult.leads,
+      stats: computeAuditStats(
+        bcResult.leads,
+        prev.rawElements.length,
+        prev.strippedRecords.length,
+        prev.mergedDuplicates.length
+      ),
+      stageStates: {
+        ...prev.stageStates,
+        BC: {
+          status: 'completed',
+          progress: 100,
+          detail: `${bcResult.approvedCount} verified · ${bcResult.franchisesCount} franchise`,
+          completedAt: now,
+        },
+        PDF: {
+          status: 'completed',
+          progress: 100,
+          detail: 'Ready for PDF',
+          completedAt: now,
+        },
+      },
+    }));
+    showToast(`Stage B-C complete: ${bcResult.approvedCount} verified (${bcResult.directContactCount} direct contact)`);
+  }, [session, appendLog, commitSession, setStageState, showToast]);
 
   const handleStopScan = useCallback(() => {
     abortRef.current?.abort();
@@ -705,9 +860,16 @@ export function App() {
               stageStates={stageStates}
               stats={stats}
               isRunning={isRunning}
+              hasRawElements={Boolean(session && session.rawElements.length > 0)}
+              hasLeads={hasLeads}
+              hasArchitectedLeads={Boolean(session && session.leads.some((l) => Boolean(l.solution)))}
               pendingBCount={pendingBCount}
               hasActiveKey={Boolean(activeApiKey)}
-              onRunStageBAndBC={handleRunStageBAndBC}
+              onRunStageA={handleRunStageAOnly}
+              onRunStageAC={handleRunStageACOnly}
+              onRunStageB={handleRunStageBOnly}
+              onRunStageBC={handleRunStageBCOnly}
+              onOpenPdf={() => setActiveTab('pdf')}
               onOpenSettings={() => setSettingsOpen(true)}
             />
 

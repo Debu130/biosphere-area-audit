@@ -1,5 +1,6 @@
 package com.biosphere.areaaudit;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -52,6 +53,42 @@ public class BiosphereNativePlugin extends Plugin {
                 call.reject("Failed to open print dialog: " + e.getMessage(), e);
             }
         });
+    }
+
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            call.reject("Missing URL");
+            return;
+        }
+        String url = rawUrl.trim();
+        Uri uri = Uri.parse(url);
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+
+        try {
+            Intent intent;
+            if ("tel".equals(scheme)) {
+                intent = new Intent(Intent.ACTION_DIAL, uri);
+            } else if ("mailto".equals(scheme)) {
+                intent = new Intent(Intent.ACTION_SENDTO, uri);
+            } else if ("http".equals(scheme) || "https".equals(scheme) || "whatsapp".equals(scheme) || "geo".equals(scheme)) {
+                intent = new Intent(Intent.ACTION_VIEW, uri);
+            } else {
+                call.reject("Unsupported link scheme: " + scheme);
+                return;
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+
+            JSObject result = new JSObject();
+            result.put("opened", true);
+            call.resolve(result);
+        } catch (ActivityNotFoundException e) {
+            call.reject("No app found on this device to handle: " + scheme, e);
+        } catch (Exception e) {
+            call.reject("Failed to open link: " + e.getMessage(), e);
+        }
     }
 
     @PluginMethod

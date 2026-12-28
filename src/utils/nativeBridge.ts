@@ -2,6 +2,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 
 interface BiosphereNativePlugin {
   printToPdf(options: { jobName: string }): Promise<{ started: boolean }>;
+  openExternal(options: { url: string }): Promise<{ opened: boolean }>;
   shareFile(options: {
     filename: string;
     content: string;
@@ -25,6 +26,24 @@ export async function printMasterPdf(jobName: string): Promise<void> {
     }
   }
   window.print();
+}
+
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (!url) return false;
+  if (isNativeAndroid()) {
+    try {
+      await BiosphereNative.openExternal({ url });
+      return true;
+    } catch {
+      // Fallback to window.open if native intent fails
+    }
+  }
+  if (/^(tel:|mailto:)/i.test(url)) {
+    window.location.href = url;
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+  return true;
 }
 
 export async function exportFileCrossPlatform(
