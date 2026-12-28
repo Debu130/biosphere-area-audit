@@ -2,84 +2,92 @@ import {
   AlertCircle,
   Check,
   Cpu,
+  FileText,
+  KeyRound,
   Loader2,
   Pause,
   Play,
   Sparkles,
 } from 'lucide-react';
-import type { AuditStats, PipelineStageId, StageState } from '../types/audit';
+import type {
+  AppSettings,
+  AuditStats,
+  CoreStepId,
+  PipelineStageId,
+  StageState,
+} from '../types/audit';
 
 interface PipelineStepperProps {
   stageStates: Record<PipelineStageId, StageState>;
   stats: AuditStats;
+  settings: AppSettings;
   isRunning: boolean;
   hasRawElements: boolean;
   hasLeads: boolean;
   hasArchitectedLeads: boolean;
   pendingBCount: number;
-  hasActiveKey: boolean;
   onRunStageA: () => void;
   onRunStageAC: () => void;
   onRunStageB: (offlineMode: boolean) => void;
   onRunStageBC: () => void;
   onOpenPdf: () => void;
-  onOpenSettings: () => void;
+  onOpenStepKey: (step: CoreStepId) => void;
 }
 
-const STAGE_META: Array<{ id: PipelineStageId; short: string; title: string }> = [
-  { id: 'A', short: 'A', title: 'Scout' },
-  { id: 'AC', short: 'A-C', title: 'Audit' },
-  { id: 'B', short: 'B', title: 'Architect' },
-  { id: 'BC', short: 'B-C', title: 'Verify' },
-  { id: 'PDF', short: 'PDF', title: 'Report' },
+const CORE_STEP_META: Array<{ id: CoreStepId; code: string; title: string; subtitle: string }> = [
+  { id: 'A', code: 'A', title: 'Scout', subtitle: 'OSM 5-batch harvest' },
+  { id: 'AC', code: 'A-C', title: 'Audit', subtitle: 'Filter, dedup & contacts' },
+  { id: 'B', code: 'B', title: 'Architect', subtitle: 'Solutions & INR quotes' },
+  { id: 'BC', code: 'B-C', title: 'Verify', subtitle: 'Claims, franchise & connect' },
 ];
 
-function renderDotContent(status: StageState['status'], short: string) {
+function renderStatusIcon(status: StageState['status'], code: string) {
   switch (status) {
     case 'running':
-      return <Loader2 size={13} className="spin" />;
+      return <Loader2 size={14} className="spin" />;
     case 'completed':
-      return <Check size={13} strokeWidth={2.6} />;
+      return <Check size={14} strokeWidth={2.5} />;
     case 'error':
-      return <AlertCircle size={13} />;
+      return <AlertCircle size={14} />;
     case 'paused':
-      return <Pause size={12} />;
+      return <Pause size={13} />;
     default:
-      return short.length <= 1 ? short : '·';
+      return <span>{code}</span>;
   }
 }
 
 export function PipelineStepper({
   stageStates,
   stats,
+  settings,
   isRunning,
   hasRawElements,
   hasLeads,
   hasArchitectedLeads,
   pendingBCount,
-  hasActiveKey,
   onRunStageA,
   onRunStageAC,
   onRunStageB,
   onRunStageBC,
   onOpenPdf,
-  onOpenSettings,
+  onOpenStepKey,
 }: PipelineStepperProps) {
-  const renderStageAction = (id: PipelineStageId) => {
-    const style = { minHeight: 26, padding: '0 9px', fontSize: '0.7rem', marginTop: 2 } as const;
+  const renderAction = (id: CoreStepId) => {
+    const stepCfg = settings.stepConfigs[id];
+    const hasKey = Boolean(stepCfg.apiKey.trim());
+
     switch (id) {
       case 'A':
         return (
           <button
             id="btn-run-stage-a"
             type="button"
-            className="btn btn-tonal btn-sm"
-            style={style}
+            className="btn btn-tonal btn-sm step-action-btn"
             disabled={isRunning}
             onClick={onRunStageA}
           >
-            <Play size={10} fill="currentColor" />
-            <span>{hasRawElements ? 'Re-run A' : 'Run A'}</span>
+            <Play size={11} fill="currentColor" />
+            <span>{hasRawElements ? 'Re-run' : 'Run A'}</span>
           </button>
         );
       case 'AC':
@@ -87,40 +95,38 @@ export function PipelineStepper({
           <button
             id="btn-run-stage-ac"
             type="button"
-            className="btn btn-tonal btn-sm"
-            style={style}
+            className="btn btn-tonal btn-sm step-action-btn"
             disabled={isRunning || !hasRawElements}
             onClick={onRunStageAC}
           >
-            <Play size={10} fill="currentColor" />
-            <span>{hasLeads ? 'Re-run A-C' : 'Run A-C'}</span>
+            <Play size={11} fill="currentColor" />
+            <span>{hasLeads ? 'Re-run' : 'Run A-C'}</span>
           </button>
         );
       case 'B':
         return (
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
+          <div style={{ display: 'flex', gap: 5, width: '100%' }}>
             <button
               id="btn-run-stage-b"
               type="button"
-              className="btn btn-tonal-brand btn-sm"
-              style={{ ...style, marginTop: 0 }}
+              className="btn btn-tonal-primary btn-sm step-action-btn"
+              style={{ flex: 1 }}
               disabled={isRunning || !hasLeads}
-              onClick={() => (hasActiveKey ? onRunStageB(false) : onOpenSettings())}
-              title={hasActiveKey ? 'Run Stage B using free LLM API' : 'Add free Gemini/Groq API key'}
+              onClick={() => (hasKey ? onRunStageB(false) : onOpenStepKey('B'))}
             >
-              <Sparkles size={10} />
-              <span>{hasActiveKey ? (pendingBCount > 0 ? `Run B` : 'Re-run B') : 'Key for B'}</span>
+              <Sparkles size={11} />
+              <span>{hasKey ? (pendingBCount > 0 ? 'Run B' : 'Re-run') : 'Add key'}</span>
             </button>
             <button
               id="btn-run-stage-b-offline"
               type="button"
-              className="btn btn-ghost btn-sm"
-              style={{ ...style, marginTop: 0, padding: '0 7px' }}
+              className="btn btn-ghost btn-sm step-action-btn"
+              style={{ padding: '0 9px' }}
               disabled={isRunning || !hasLeads}
               onClick={() => onRunStageB(true)}
-              title="Draft Stage B with offline rules (no API key)"
+              title="Draft Stage B with offline rules"
             >
-              <Cpu size={10} />
+              <Cpu size={11} />
               <span>Draft</span>
             </button>
           </div>
@@ -130,69 +136,88 @@ export function PipelineStepper({
           <button
             id="btn-run-stage-bc"
             type="button"
-            className="btn btn-tonal btn-sm"
-            style={style}
+            className="btn btn-tonal btn-sm step-action-btn"
             disabled={isRunning || !hasArchitectedLeads}
             onClick={onRunStageBC}
           >
-            <Play size={10} fill="currentColor" />
-            <span>{stageStates.BC.status === 'completed' ? 'Re-run B-C' : 'Run B-C'}</span>
-          </button>
-        );
-      case 'PDF':
-        return (
-          <button
-            id="btn-run-stage-pdf"
-            type="button"
-            className="btn btn-tonal btn-sm"
-            style={style}
-            disabled={!hasLeads}
-            onClick={onOpenPdf}
-          >
-            <span>Open PDF</span>
+            <Play size={11} fill="currentColor" />
+            <span>{stageStates.BC.status === 'completed' ? 'Re-run' : 'Run B-C'}</span>
           </button>
         );
     }
   };
 
   return (
-    <section className="surface-card stepper-card no-print" aria-label="5-Stage Pipeline Progress">
+    <section className="m3-stepper-wrap no-print" aria-label="4-Step Pipeline">
       <div className="stepper-top">
         <div className="stepper-summary-text">
-          <strong style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>Pipeline</strong>
+          <strong style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>
+            4-Step Pipeline
+          </strong>
           {stats.rawOsmCount > 0 && (
-            <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+            <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
               {stats.rawOsmCount} raw → {stats.approvedACCount} approved → {stats.approvedBCCount} verified
             </span>
           )}
         </div>
-        <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-          Run any stage individually below
-        </span>
+
+        <button
+          id="btn-run-stage-pdf"
+          type="button"
+          className="btn btn-ghost btn-sm"
+          disabled={!hasLeads}
+          onClick={onOpenPdf}
+        >
+          <FileText size={14} />
+          <span>Master PDF</span>
+        </button>
       </div>
 
-      <div className="stepper-rail">
-        {STAGE_META.map((meta) => {
+      <div className="m3-steps-grid">
+        {CORE_STEP_META.map((meta) => {
           const st = stageStates[meta.id];
+          const cfg = settings.stepConfigs[meta.id];
+          const hasKey = Boolean(cfg.apiKey.trim());
           return (
-            <div key={meta.id} className={`step-item ${st.status}`}>
-              <div className="step-head">
-                <span className="step-dot">{renderDotContent(st.status, meta.short)}</span>
-                <div className="step-line" aria-hidden="true">
-                  <div
-                    className="step-line-fill"
-                    style={{ width: `${Math.min(100, Math.max(0, st.progress))}%` }}
-                  />
+            <article key={meta.id} className={`m3-step-card ${st.status}`}>
+              <div className="m3-step-top">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                  <span className="m3-step-avatar">
+                    {renderStatusIcon(st.status, meta.code)}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="m3-step-title">
+                      {meta.code} · {meta.title}
+                    </div>
+                    <div className="m3-step-sub">{meta.subtitle}</div>
+                  </div>
                 </div>
+
+                <button
+                  id={`btn-step-key-${meta.id.toLowerCase()}`}
+                  type="button"
+                  className={`m3-key-chip ${hasKey ? 'ready' : 'missing'}`}
+                  onClick={() => onOpenStepKey(meta.id)}
+                  title={`Configure Step ${meta.code} API key`}
+                >
+                  <KeyRound size={11} />
+                  <span>{hasKey ? (cfg.provider === 'gemini' ? 'Gemini' : 'Groq') : 'Key'}</span>
+                </button>
               </div>
-              <div className="step-title">
-                {meta.short} · {meta.title}
+
+              <div className="m3-step-progress-track" aria-hidden="true">
+                <div
+                  className="m3-step-progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(0, st.progress))}%` }}
+                />
               </div>
-              <div className="step-detail" title={st.detail}>
+
+              <div className="m3-step-detail" title={st.detail}>
                 {st.detail}
               </div>
-              {renderStageAction(meta.id)}
-            </div>
+
+              <div className="m3-step-actions">{renderAction(meta.id)}</div>
+            </article>
           );
         })}
       </div>

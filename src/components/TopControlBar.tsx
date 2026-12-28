@@ -6,6 +6,7 @@ import {
   Square,
 } from 'lucide-react';
 import type { AppSettings, ScanRadiusOption } from '../types/audit';
+import { countConfiguredStepKeys } from '../utils/storage';
 
 interface TopControlBarProps {
   areaQuery: string;
@@ -36,9 +37,7 @@ export function TopControlBar({
   onOpenSettings,
   onGoHome,
 }: TopControlBarProps) {
-  const hasActiveKey = Boolean(
-    (settings.provider === 'gemini' ? settings.geminiApiKey : settings.groqApiKey).trim()
-  );
+  const configuredCount = countConfiguredStepKeys(settings);
 
   return (
     <header className="top-bar no-print">
@@ -54,11 +53,11 @@ export function TopControlBar({
             alt="Biosphere"
             width={34}
             height={34}
-            style={{ borderRadius: 9, display: 'block', flexShrink: 0 }}
+            style={{ borderRadius: 10, display: 'block', flexShrink: 0 }}
           />
           <span className="brand-wordmark">
             <span className="brand-title">Biosphere</span>
-            <span className="brand-tag">Area Audit</span>
+            <span className="brand-tag">Audit</span>
           </span>
         </button>
 
@@ -71,7 +70,7 @@ export function TopControlBar({
             }}
           >
             <span className="search-lead-icon" aria-hidden="true">
-              <Search size={16} />
+              <Search size={17} />
             </span>
             <input
               id="area-input"
@@ -104,13 +103,13 @@ export function TopControlBar({
                 className="btn btn-danger-tonal btn-sm"
                 onClick={onStopScan}
               >
-                <Square size={14} />
+                <Square size={13} />
                 <span>Stop</span>
               </button>
             ) : (
               <button id="btn-run-full-scan" type="submit" className="btn btn-primary btn-sm">
-                <Play size={14} fill="currentColor" />
-                <span>Scan</span>
+                <Play size={13} fill="currentColor" />
+                <span>Run all</span>
               </button>
             )}
           </form>
@@ -124,20 +123,13 @@ export function TopControlBar({
             type="button"
             className="btn btn-tonal btn-sm"
             onClick={onOpenSettings}
-            aria-label="API key and model settings"
-            title={hasActiveKey ? `${settings.provider.toUpperCase()} key saved locally` : 'Add free Gemini or Groq API key'}
+            aria-label="Manage 4 step API keys"
           >
-            <KeyRound size={15} />
-            <span>{settings.provider === 'gemini' ? 'Gemini' : 'Groq'}</span>
-            <span
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: hasActiveKey ? '#137333' : '#f29900',
-              }}
-              aria-hidden="true"
-            />
+            <KeyRound size={14} />
+            <span>API Keys</span>
+            <span className={`m3-count-pill ${configuredCount === 4 ? 'ready' : ''}`}>
+              {configuredCount}/4
+            </span>
           </button>
 
           <button

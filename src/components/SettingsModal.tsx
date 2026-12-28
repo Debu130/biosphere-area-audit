@@ -1,41 +1,84 @@
-import { Eye, EyeOff, Trash2, X } from 'lucide-react';
+import { CheckCircle2, CopyCheck, Eye, EyeOff, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { AppSettings, LLMProvider } from '../types/audit';
+import type { AppSettings, CoreStepId, LLMProvider, StepApiConfig } from '../types/audit';
+import { CORE_STEPS, countConfiguredStepKeys, defaultModelForProvider } from '../utils/storage';
 
 interface SettingsModalProps {
   open: boolean;
+  initialStep: CoreStepId;
   settings: AppSettings;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onUpdateStepConfig: (step: CoreStepId, patch: Partial<StepApiConfig>) => void;
+  onApplyConfigToAllSteps: (config: StepApiConfig) => void;
   onClose: () => void;
 }
 
-export function SettingsModal({ open, settings, onUpdateSettings, onClose }: SettingsModalProps) {
+const STEP_INFO: Record<
+  CoreStepId,
+  { code: string; name: string; bestFor: string; recommendedNote: string }
+> = {
+  A: {
+    code: 'A',
+    name: 'Scout',
+    bestFor: 'OSM Harvest & Area Discovery',
+    recommendedNote:
+      'Optional key reserved for Step A location discovery assistance. Nominatim & Overpass stay 100% free and keyless.',
+  },
+  AC: {
+    code: 'A-C',
+    name: 'Audit & Contacts',
+    bestFor: 'Google Search Contact Finder',
+    recommendedNote:
+      'Recommended: Google Gemini Free — unlocks live Google Search grounding to find real public phone, WhatsApp, email, website & social links.',
+  },
+  B: {
+    code: 'B',
+    name: 'Architect',
+    bestFor: 'Solution & INR Quote (batches of 5)',
+    recommendedNote:
+      'Recommended: Groq (llama-3.3-70b) or Gemini 2.5 Flash — using a separate key here keeps Step B rate limits isolated from Step A-C.',
+  },
+  BC: {
+    code: 'B-C',
+    name: 'Verify',
+    bestFor: 'Compliance, Franchise & Connect Audit',
+    recommendedNote:
+      'Runs deterministic claims, INR, franchise & anti-hallucination checks plus optional LLM review when this key is configured.',
+  },
+};
+
+function InnerSettingsModal({
+  initialStep,
+  settings,
+  onUpdateSettings,
+  onUpdateStepConfig,
+  onApplyConfigToAllSteps,
+  onClose,
+}: Omit<SettingsModalProps, 'open'>) {
+  const [activeStep, setActiveStep] = useState<CoreStepId>(initialStep);
   const [showKey, setShowKey] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [onClose]);
 
-  if (!open) return null;
-
-  const activeKey = settings.provider === 'gemini' ? settings.geminiApiKey : settings.groqApiKey;
-  const keyHelperUrl =
-    settings.provider === 'gemini'
+  const current = settings.stepConfigs[activeStep];
+  const info = STEP_INFO[activeStep];
+  const keyCount = countConfiguredStepKeys(settings);
+  const helperUrl =
+    current.provider === 'gemini'
       ? 'https://aistudio.google.com/apikey'
       : 'https://console.groq.com/keys';
 
-  const handleKeyChange = (val: string) => {
-    if (settings.provider === 'gemini') onUpdateSettings({ geminiApiKey: val });
-    else onUpdateSettings({ groqApiKey: val });
-  };
-
   const handleProviderChange = (provider: LLMProvider) => {
-    onUpdateSettings({ provider });
+    onUpdateStepConfig(activeStep, {
+      provider,
+      model: defaultModelForProvider(provider),
+    });
   };
 
   return (
@@ -48,9 +91,14 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-card">
+      <div className="modal-card modal-card-wide">
         <div className="modal-header">
-          <h3 id="settings-title">AI Provider &amp; API Key</h3>
+          <div>
+            <h3 id="settings-title">Step API Keys</h3>
+            <div className="modal-subtitle">
+              {keyCount} of 4 steps configured · Stored only in this device&apos;s browser storage
+            </div>
+          </div>
           <button
             type="button"
             className="btn-icon"
@@ -61,14 +109,63 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
           </button>
         </div>
 
+        {/* Material 3 Step Selector Tabs */}
+        <div className="step-key-tabs" role="tablist" aria-label="Pipeline step API key tabs">
+          {CORE_STEPS.map((stepId) => {
+            const cfg = settings.stepConfigs[stepId];
+            const configured = Boolean(cfg.apiKey.trim());
+            const meta = STEP_INFO[stepId];
+            return (
+              <button
+                key={stepId}
+                id={`key-tab-${stepId.toLowerCase()}`}
+                type="button"
+                role="tab"
+                aria-selected={activeStep === stepId}
+                className={`step-key-tab ${activeStep === stepId ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveStep(stepId);
+                  setShowKey(false);
+                }}
+              >
+                <span className="step-key-tab-code">{meta.code}</span>
+                <span className="step-key-tab-name">{meta.name}</span>
+                <span
+                  className={`step-key-status-dot ${configured ? 'ready' : 'missing'}`}
+                  title={configured ? `${cfg.provider.toUpperCase()} ready` : 'Key missing'}
+                />
+              </button>
+            );
+          })}
+        </div>
+
         <div className="modal-body">
+          <div className="step-key-info-box">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '0.9rem', color: 'var(--ink-primary)' }}>
+                Step {info.code} · {info.name} — {info.bestFor}
+              </strong>
+              {current.apiKey.trim() ? (
+                <span className="m3-badge m3-badge-success">
+                  <CheckCircle2 size={12} />
+                  <span>{current.provider === 'gemini' ? 'Gemini ready' : 'Groq ready'}</span>
+                </span>
+              ) : (
+                <span className="m3-badge m3-badge-warn">No key set</span>
+              )}
+            </div>
+            <p style={{ fontSize: '0.79rem', color: 'var(--ink-secondary)', marginTop: 4 }}>
+              {info.recommendedNote}
+            </p>
+          </div>
+
           <div className="control-field">
-            <span className="control-label">Free LLM Provider</span>
+            <span className="control-label">Provider for Step {info.code}</span>
             <div className="segmented" style={{ width: '100%' }}>
               <button
                 id="btn-provider-gemini"
                 type="button"
-                className={`seg-btn ${settings.provider === 'gemini' ? 'active' : ''}`}
+                className={`seg-btn ${current.provider === 'gemini' ? 'active' : ''}`}
                 style={{ flex: 1, justifyContent: 'center' }}
                 onClick={() => handleProviderChange('gemini')}
               >
@@ -77,7 +174,7 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
               <button
                 id="btn-provider-groq"
                 type="button"
-                className={`seg-btn ${settings.provider === 'groq' ? 'active' : ''}`}
+                className={`seg-btn ${current.provider === 'groq' ? 'active' : ''}`}
                 style={{ flex: 1, justifyContent: 'center' }}
                 onClick={() => handleProviderChange('groq')}
               >
@@ -88,8 +185,10 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
 
           <div className="control-field">
             <label htmlFor="llm-api-key" className="control-label">
-              <span>{settings.provider === 'gemini' ? 'Gemini API Key' : 'Groq API Key'}</span>
-              <a href={keyHelperUrl} target="_blank" rel="noreferrer">
+              <span>
+                Step {info.code} {current.provider === 'gemini' ? 'Gemini' : 'Groq'} API Key
+              </span>
+              <a href={helperUrl} target="_blank" rel="noreferrer">
                 Get free key ↗
               </a>
             </label>
@@ -98,11 +197,9 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
                 id="llm-api-key"
                 type={showKey ? 'text' : 'password'}
                 className="text-input has-right-btn mono"
-                placeholder={
-                  settings.provider === 'gemini' ? 'AIza...' : 'gsk_...'
-                }
-                value={activeKey}
-                onChange={(e) => handleKeyChange(e.target.value)}
+                placeholder={current.provider === 'gemini' ? 'AIza...' : 'gsk_...'}
+                value={current.apiKey}
+                onChange={(e) => onUpdateStepConfig(activeStep, { apiKey: e.target.value })}
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -115,11 +212,11 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
                 >
                   {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
-                {activeKey && (
+                {current.apiKey && (
                   <button
                     type="button"
                     className="input-mini-btn"
-                    onClick={() => handleKeyChange('')}
+                    onClick={() => onUpdateStepConfig(activeStep, { apiKey: '' })}
                     aria-label="Clear saved API key"
                   >
                     <Trash2 size={15} />
@@ -129,17 +226,17 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             <div className="control-field">
               <label htmlFor="active-model-select" className="control-label">
-                Model
+                Model for Step {info.code}
               </label>
-              {settings.provider === 'gemini' ? (
+              {current.provider === 'gemini' ? (
                 <select
                   id="active-model-select"
                   className="select-input mono"
-                  value={settings.geminiModel}
-                  onChange={(e) => onUpdateSettings({ geminiModel: e.target.value })}
+                  value={current.model}
+                  onChange={(e) => onUpdateStepConfig(activeStep, { model: e.target.value })}
                 >
                   <option value="gemini-2.5-flash">gemini-2.5-flash</option>
                   <option value="gemini-2.0-flash">gemini-2.0-flash</option>
@@ -149,19 +246,19 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
                 <select
                   id="active-model-select"
                   className="select-input mono"
-                  value={settings.groqModel}
-                  onChange={(e) => onUpdateSettings({ groqModel: e.target.value })}
+                  value={current.model}
+                  onChange={(e) => onUpdateStepConfig(activeStep, { model: e.target.value })}
                 >
-                  <option value="llama-3.3-70b-versatile">llama-3.3-70b</option>
-                  <option value="llama-3.1-8b-instant">llama-3.1-8b</option>
-                  <option value="qwen/qwen3-32b">qwen3-32b</option>
+                  <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option>
+                  <option value="llama-3.1-8b-instant">llama-3.1-8b-instant</option>
+                  <option value="qwen/qwen3-32b">qwen/qwen3-32b</option>
                 </select>
               )}
             </div>
 
             <div className="control-field">
               <label htmlFor="max-llm-shops" className="control-label">
-                Stage B Limit
+                Max Shops per Stage B Run
               </label>
               <select
                 id="max-llm-shops"
@@ -178,20 +275,29 @@ export function SettingsModal({ open, settings, onUpdateSettings, onClose }: Set
             </div>
           </div>
 
-          <p className="modal-note">
-            Your API key stays solely in this browser&apos;s <code>localStorage</code> and connects
-            directly to {settings.provider === 'gemini' ? 'Google AI Studio' : 'Groq'}. Stage A
-            uses free OpenStreetMap APIs with a 2.5s cooldown across 5 sequential batches; Stage B
-            runs 5 shops per LLM request.
-          </p>
-        </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 4 }}>
+            <button
+              id="btn-apply-key-all"
+              type="button"
+              className="btn btn-tonal btn-sm"
+              disabled={!current.apiKey.trim()}
+              onClick={() => onApplyConfigToAllSteps(current)}
+            >
+              <CopyCheck size={14} />
+              <span>Use Step {info.code} key for all 4 steps</span>
+            </button>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            Done
-          </button>
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              Done
+            </button>
+          </div>
         </div>
       </div>
     </div>
   );
+}
+
+export function SettingsModal({ open, ...rest }: SettingsModalProps) {
+  if (!open) return null;
+  return <InnerSettingsModal key={rest.initialStep} {...rest} />;
 }

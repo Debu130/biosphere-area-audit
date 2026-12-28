@@ -1,8 +1,31 @@
-import type { AppSettings, AuditLead, AuditSession, AuditStats } from '../types/audit';
+import type {
+  AppSettings,
+  AuditLead,
+  AuditSession,
+  AuditStats,
+  CoreStepId,
+  StepApiConfig,
+} from '../types/audit';
 import { exportFileCrossPlatform } from './nativeBridge';
 
-const SETTINGS_KEY = 'biosphere_audit_settings_v1';
+const SETTINGS_KEY = 'biosphere_audit_settings_v2';
+const LEGACY_SETTINGS_KEY = 'biosphere_audit_settings_v1';
 const SESSION_KEY = 'biosphere_audit_session_v1';
+
+export const CORE_STEPS: CoreStepId[] = ['A', 'AC', 'B', 'BC'];
+
+export function defaultModelForProvider(provider: 'gemini' | 'groq'): string {
+  return provider === 'gemini' ? 'gemini-2.5-flash' : 'llama-3.3-70b-versatile';
+}
+
+export function createDefaultStepConfigs(): Record<CoreStepId, StepApiConfig> {
+  return {
+    A: { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash' },
+    AC: { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash' },
+    B: { provider: 'groq', apiKey: '', model: 'llama-3.3-70b-versatile' },
+    BC: { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash' },
+  };
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   provider: 'gemini',
@@ -10,19 +33,88 @@ export const DEFAULT_SETTINGS: AppSettings = {
   groqApiKey: '',
   geminiModel: 'gemini-2.5-flash',
   groqModel: 'llama-3.3-70b-versatile',
+  stepConfigs: createDefaultStepConfigs(),
   radiusKm: '3',
   maxShopsForLlm: 50,
 };
 
+function mergeStepConfigs(
+  rawSteps: Partial<Record<CoreStepId, Partial<StepApiConfig>>> | undefined,
+  legacy?: Partial<AppSettings>
+): Record<CoreStepId, StepApiConfig> {
+  const defaults = createDefaultStepConfigs();
+  const out = { ...defaults };
+
+  const legacyProvider = legacy?.provider ?? 'gemini';
+  const legacyKey =
+    legacyProvider === 'gemini'
+      ? (legacy?.geminiApiKey ?? '').trim()
+      : (legacy?.groqApiKey ?? '').trim();
+  const legacyModel =
+    legacyProvider === 'gemini'
+      ? legacy?.geminiModel || 'gemini-2.5-flash'
+      : legacy?.groqModel || 'llama-3.3-70b-versatile';
+
+  for (const step of CORE_STEPS) {
+    const entry = rawSteps?.[step];
+    if (entry && (entry.provider || entry.apiKey !== undefined || entry.model)) {
+      const provider = entry.provider === 'groq' ? 'groq' : entry.provider === 'gemini' ? 'gemini' : defaults[step].provider;
+      out[step] = {
+        provider,
+        apiKey: typeof entry.apiKey === 'string' ? entry.apiKey : '',
+        model: typeof entry.model === 'string' && entry.model.trim() ? entry.model : defaultModelForProvider(provider),
+      };
+    } else if (legacyKey) {
+      // Seamless migration from v1 single-key settings
+      out[step] = {
+        provider: legacyProvider,
+        apiKey: legacyKey,
+        model: legacyModel,
+      };
+    }
+  }
+
+  return out;
+}
+
 export function loadSettings(): AppSettings {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return { ...DEFAULT_SETTINGS, ...parsed };
+    const rawV2 = localStorage.getItem(SETTINGS_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<AppSettings>;
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        stepConfigs: mergeStepConfigs(parsed.stepConfigs, parsed),
+      };
+    }
+
+    const rawLegacy = localStorage.getItem(LEGACY_SETTINGS_KEY);
+    if (rawLegacy) {
+      const parsed = JSON.parse(rawLegacy) as Partial<AppSettings>;
+      const migrated: AppSettings = {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        stepConfigs: mergeStepConfigs(undefined, parsed),
+      };
+      saveSettings(migrated);
+      return migrated;
+    }
+
+    return {
+      ...DEFAULT_SETTINGS,
+      stepConfigs: createDefaultStepConfigs(),
+    };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return {
+      ...DEFAULT_SETTINGS,
+      stepConfigs: createDefaultStepConfigs(),
+    };
   }
+}
+
+export function countConfiguredStepKeys(settings: AppSettings): number {
+  return CORE_STEPS.filter((step) => Boolean(settings.stepConfigs?.[step]?.apiKey?.trim())).length;
 }
 
 export function saveSettings(settings: AppSettings): void {

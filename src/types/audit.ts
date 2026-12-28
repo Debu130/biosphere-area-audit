@@ -15,12 +15,21 @@ export type LeadStatus =
 
 export type ScanRadiusOption = '1.5' | '3' | '5' | 'full';
 
+export type CoreStepId = 'A' | 'AC' | 'B' | 'BC';
+
+export interface StepApiConfig {
+  provider: LLMProvider;
+  apiKey: string;
+  model: string;
+}
+
 export interface AppSettings {
   provider: LLMProvider;
   geminiApiKey: string;
   groqApiKey: string;
   geminiModel: string;
   groqModel: string;
+  stepConfigs: Record<CoreStepId, StepApiConfig>;
   radiusKm: ScanRadiusOption;
   maxShopsForLlm: number;
 }

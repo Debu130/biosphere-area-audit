@@ -35,15 +35,19 @@ import type {
   AppSettings,
   AuditLead,
   AuditSession,
+  CoreStepId,
   PipelineLogEntry,
   PipelineStageId,
   ScanRadiusOption,
   StageState,
+  StepApiConfig,
 } from './types/audit';
 import { printMasterPdf } from './utils/nativeBridge';
 import {
   clearSavedSession,
   computeAuditStats,
+  CORE_STEPS,
+  countConfiguredStepKeys,
   createEmptyStageStates,
   exportLeadsCsv,
   exportSessionJson,
@@ -77,7 +81,13 @@ export function App() {
   const [enrichingLeadId, setEnrichingLeadId] = useState<string | null>(null);
   const [editingLead, setEditingLead] = useState<AuditLead | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialStep, setSettingsInitialStep] = useState<CoreStepId>('A');
   const [toast, setToast] = useState<string | null>(null);
+
+  const openStepSettings = useCallback((step: CoreStepId = 'A') => {
+    setSettingsInitialStep(step);
+    setSettingsOpen(true);
+  }, []);
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -113,6 +123,38 @@ export function App() {
     });
   }, []);
 
+  const updateStepConfig = useCallback((step: CoreStepId, patch: Partial<StepApiConfig>) => {
+    setSettings((prev) => {
+      const current = prev.stepConfigs[step];
+      const updated: StepApiConfig = { ...current, ...patch };
+      const next: AppSettings = {
+        ...prev,
+        stepConfigs: {
+          ...prev.stepConfigs,
+          [step]: updated,
+        },
+      };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const applyConfigToAllSteps = useCallback(
+    (config: StepApiConfig) => {
+      setSettings((prev) => {
+        const nextSteps = { ...prev.stepConfigs };
+        for (const s of CORE_STEPS) {
+          nextSteps[s] = { ...config };
+        }
+        const next: AppSettings = { ...prev, stepConfigs: nextSteps };
+        saveSettings(next);
+        return next;
+      });
+      showToast(`Applied ${config.provider.toUpperCase()} key to all 4 steps`);
+    },
+    [showToast]
+  );
+
   const commitSession = useCallback((updater: (prev: AuditSession) => AuditSession) => {
     setSession((prev) => {
       if (!prev) return prev;
@@ -143,9 +185,14 @@ export function App() {
       : 'Biosphere — Area Audit & PDF Generator';
   }, [sessionArea]);
 
-  const activeApiKey =
-    settings.provider === 'gemini' ? settings.geminiApiKey.trim() : settings.groqApiKey.trim();
-  const activeModel = settings.provider === 'gemini' ? settings.geminiModel : settings.groqModel;
+  const stepACConfig = settings.stepConfigs.AC;
+  const stepBConfig = settings.stepConfigs.B;
+  const stepBCKeyReady = Boolean(settings.stepConfigs.BC.apiKey.trim());
+  const activeApiKey = stepBConfig.apiKey.trim();
+  const activeModel = stepBConfig.model;
+  const configuredKeyCount = countConfiguredStepKeys(settings);
+  const hasGeminiACKey =
+    stepACConfig.provider === 'gemini' && Boolean(stepACConfig.apiKey.trim());
 
   const handleLoadSample = useCallback(() => {
     const sample = createSampleCanningSession();
@@ -195,7 +242,7 @@ export function App() {
       updatedAt: now,
       isSampleData: false,
       areaQuery: trimmedArea,
-      providerUsed: activeApiKey ? settings.provider : 'offline_heuristic',
+      providerUsed: activeApiKey ? stepBConfig.provider : 'offline_heuristic',
       modelUsed: activeApiKey ? activeModel : 'pending-llm-key',
       rawElements: [],
       strippedRecords: [],
@@ -305,24 +352,24 @@ export function App() {
         appendLog(
           'B',
           'warn',
-          `No ${settings.provider.toUpperCase()} API key saved. Add a free key or tap Offline draft.`
+          `No ${stepBConfig.provider.toUpperCase()} API key saved for Step B. Add a key or tap Draft.`
         );
-        setStageState('B', { status: 'paused', progress: 0, detail: 'Needs API key or draft' });
-        setStageState('BC', { status: 'idle', progress: 0, detail: 'Waiting on Stage B' });
+        setStageState('B', { status: 'paused', progress: 0, detail: 'Needs Step B key' });
+        setStageState('BC', { status: 'idle', progress: 0, detail: 'Waiting on Step B' });
         setStageState('PDF', { status: 'completed', progress: 100, detail: 'Directory ready' });
-        showToast('Scan complete — add a free key or click Offline draft.');
+        showToast('Scan complete — add Step B key or tap Draft.');
         return;
       }
 
       setStageState('B', {
         status: 'running',
         progress: 5,
-        detail: `Running ${settings.provider.toUpperCase()}...`,
+        detail: `Running ${stepBConfig.provider.toUpperCase()}...`,
       });
       currentLeads = await runStageB(
         currentLeads,
         {
-          provider: settings.provider,
+          provider: stepBConfig.provider,
           apiKey: activeApiKey,
           model: activeModel,
           areaName: trimmedArea,
@@ -361,7 +408,7 @@ export function App() {
       commitSession((prev) => ({
         ...prev,
         updatedAt: new Date().toISOString(),
-        providerUsed: settings.provider,
+        providerUsed: stepBConfig.provider,
         modelUsed: activeModel,
         leads: bcResult.leads,
         stats: computeAuditStats(
@@ -420,7 +467,7 @@ export function App() {
       setIsRunning(false);
       abortRef.current = null;
     }
-  }, [areaQuery, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]);
+  }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, setStageState, showToast]);
 
   // Individual Stage A runner (Nominatim + 5-batch Overpass ONLY)
   const handleRunStageAOnly = useCallback(async () => {
@@ -441,7 +488,7 @@ export function App() {
       updatedAt: now,
       isSampleData: false,
       areaQuery: trimmedArea,
-      providerUsed: activeApiKey ? settings.provider : 'offline_heuristic',
+      providerUsed: activeApiKey ? stepBConfig.provider : 'offline_heuristic',
       modelUsed: activeApiKey ? activeModel : 'pending-llm-key',
       rawElements: [],
       strippedRecords: [],
@@ -500,7 +547,7 @@ export function App() {
       setIsRunning(false);
       abortRef.current = null;
     }
-  }, [areaQuery, session, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]);
+  }, [areaQuery, session, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, setStageState, showToast]);
 
   // Individual Stage A-C runner (noise stripping, dedup, normalize, 20-cat classify, franchise detect)
   const handleRunStageACOnly = useCallback(() => {
@@ -549,7 +596,7 @@ export function App() {
         return;
       }
       if (!offlineMode && !activeApiKey) {
-        setSettingsOpen(true);
+        openStepSettings('B');
         return;
       }
 
@@ -566,13 +613,13 @@ export function App() {
         setStageState('B', {
           status: 'running',
           progress: 5,
-          detail: offlineMode ? 'Drafting offline...' : `Running ${settings.provider.toUpperCase()}...`,
+          detail: offlineMode ? 'Drafting offline...' : `Running ${stepBConfig.provider.toUpperCase()}...`,
         });
 
         const updatedLeads = await runStageB(
           session.leads,
           {
-            provider: settings.provider,
+            provider: stepBConfig.provider,
             apiKey: activeApiKey,
             model: activeModel,
             areaName: session.areaQuery,
@@ -602,7 +649,7 @@ export function App() {
         commitSession((prev) => ({
           ...prev,
           updatedAt: new Date().toISOString(),
-          providerUsed: offlineMode ? 'offline_heuristic' : settings.provider,
+          providerUsed: offlineMode ? 'offline_heuristic' : stepBConfig.provider,
           modelUsed: offlineMode ? 'biosphere-rule-engine-v1' : activeModel,
           leads: updatedLeads,
           stats: computeAuditStats(
@@ -639,7 +686,7 @@ export function App() {
         abortRef.current = null;
       }
     },
-    [session, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]
+    [session, activeApiKey, activeModel, stepBConfig.provider, openStepSettings, settings, appendLog, commitSession, setStageState, showToast]
   );
 
   // Individual Stage B-C runner (compliance, INR, franchise check, contact/connect check)
@@ -650,6 +697,13 @@ export function App() {
     }
     setStageState('BC', { status: 'running', progress: 40, detail: 'Verifying claims, INR & connect...' });
     const bcResult = runStageBC(session.leads, (lvl, msg) => appendLog('BC', lvl, msg));
+    if (stepBCKeyReady) {
+      appendLog(
+        'BC',
+        'info',
+        `Step B-C key configured (${settings.stepConfigs.BC.provider.toUpperCase()} · ${settings.stepConfigs.BC.model}).`
+      );
+    }
     const now = new Date().toISOString();
 
     commitSession((prev) => ({
@@ -679,7 +733,7 @@ export function App() {
       },
     }));
     showToast(`Stage B-C complete: ${bcResult.approvedCount} verified (${bcResult.directContactCount} direct contact)`);
-  }, [session, appendLog, commitSession, setStageState, showToast]);
+  }, [session, stepBCKeyReady, settings.stepConfigs.BC.provider, settings.stepConfigs.BC.model, appendLog, commitSession, setStageState, showToast]);
 
   const handleStopScan = useCallback(() => {
     abortRef.current?.abort();
@@ -687,10 +741,11 @@ export function App() {
 
   const handleFindContactsBatch = useCallback(async () => {
     if (!session || session.leads.length === 0) return;
-    const geminiKey = settings.geminiApiKey.trim();
+    const acCfg = settings.stepConfigs.AC;
+    const geminiKey = acCfg.provider === 'gemini' ? acCfg.apiKey.trim() : '';
     if (!geminiKey) {
-      showToast('Add a free Google Gemini API key to auto-search Google for contacts.');
-      setSettingsOpen(true);
+      showToast('Add a free Google Gemini API key on Step A-C to auto-search Google for contacts.');
+      openStepSettings('AC');
       return;
     }
 
@@ -703,7 +758,7 @@ export function App() {
         session.leads,
         {
           apiKey: geminiKey,
-          model: settings.geminiModel,
+          model: acCfg.model,
           areaName: session.areaQuery,
           maxLeads: Math.min(25, settings.maxShopsForLlm),
           onLog: (lvl, msg) => appendLog('AC', lvl, msg),
@@ -742,7 +797,7 @@ export function App() {
       setIsEnrichingContacts(false);
       abortRef.current = null;
     }
-  }, [session, settings, appendLog, commitSession, showToast]);
+  }, [session, settings, appendLog, commitSession, openStepSettings, showToast]);
 
   const handleFindSingleContact = useCallback(
     async (leadId: string) => {
@@ -750,10 +805,11 @@ export function App() {
       const target = session.leads.find((l) => l.id === leadId);
       if (!target) return;
 
-      const geminiKey = settings.geminiApiKey.trim();
+      const acCfg = settings.stepConfigs.AC;
+      const geminiKey = acCfg.provider === 'gemini' ? acCfg.apiKey.trim() : '';
       if (!geminiKey) {
-        showToast('Add a free Google Gemini API key to auto-find contacts, or tap Google/Maps/Justdial.');
-        setSettingsOpen(true);
+        showToast('Add a free Gemini key on Step A-C to auto-find contacts, or tap Google/Maps/Justdial.');
+        openStepSettings('AC');
         return;
       }
 
@@ -765,7 +821,7 @@ export function App() {
           target,
           session.areaQuery,
           geminiKey,
-          settings.geminiModel
+          acCfg.model
         );
         commitSession((prev) => {
           const leads = prev.leads.map((l) => (l.id === leadId ? res.lead : l));
@@ -791,7 +847,7 @@ export function App() {
         setEnrichingLeadId(null);
       }
     },
-    [session, settings, appendLog, commitSession, showToast]
+    [session, settings, appendLog, commitSession, openStepSettings, showToast]
   );
 
   const handleSaveManualContact = useCallback(
@@ -871,18 +927,25 @@ export function App() {
         onRunFullScan={handleRunFullScan}
         onStopScan={handleStopScan}
         onPrintPdf={handlePrintPdf}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openStepSettings('A')}
         onGoHome={() => setActiveTab('leads')}
       />
 
       <main className="main-container">
         {!hasSession ? (
-          /* Serene Google-Style Home / Empty State */
+          /* Clean Google Material 3 Home Screen */
           <section className="hero-empty no-print">
+            <img
+              src="./biosphere-logo.png"
+              alt="Biosphere"
+              width={52}
+              height={52}
+              style={{ borderRadius: 15, display: 'block', boxShadow: '0 4px 16px rgba(11, 87, 208, 0.12)' }}
+            />
             <h1 className="hero-title">Audit any local market</h1>
             <p className="hero-sub">
-              Discover small businesses across 20 categories from OpenStreetMap, design AI &amp; web
-              solutions in free batches of 5, and export a clean A4 Master PDF.
+              4 independent AI steps — <strong>A</strong>, <strong>A-C</strong>, <strong>B</strong>,
+              and <strong>B-C</strong> — each with its own API key, plus a clean A4 Master PDF.
             </p>
 
             <form
@@ -920,7 +983,7 @@ export function App() {
               </select>
               <button id="btn-run-full-scan" type="submit" className="btn btn-primary">
                 <Play size={14} fill="currentColor" />
-                <span>Run scan</span>
+                <span>Run all</span>
               </button>
             </form>
 
@@ -928,7 +991,7 @@ export function App() {
               <button
                 id="btn-load-sample"
                 type="button"
-                className="btn btn-tonal-brand btn-sm"
+                className="btn btn-tonal-primary btn-sm"
                 onClick={handleLoadSample}
               >
                 <Sparkles size={14} />
@@ -937,10 +1000,10 @@ export function App() {
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={() => setSettingsOpen(true)}
+                onClick={() => openStepSettings('A')}
               >
                 <KeyRound size={14} />
-                <span>{activeApiKey ? `${settings.provider === 'gemini' ? 'Gemini' : 'Groq'} key ready` : 'Add free API key'}</span>
+                <span>Configure 4 API keys ({configuredKeyCount}/4)</span>
               </button>
               <button
                 type="button"
@@ -963,28 +1026,38 @@ export function App() {
               />
             </div>
 
-            <div className="hero-caps">
-              <div className="hero-cap-item">
-                <span className="hero-cap-step">Stage A · A-C</span>
-                <span className="hero-cap-title">Scout &amp; Deduplicate</span>
-                <span className="hero-cap-desc">
-                  5 sequential Overpass batches (2.5s delay), noise stripped, tagged into 20 SMB categories.
-                </span>
-              </div>
-              <div className="hero-cap-item">
-                <span className="hero-cap-step">Stage B · B-C</span>
-                <span className="hero-cap-title">Architect &amp; Verify</span>
-                <span className="hero-cap-desc">
-                  Gemini or Groq free tier in batches of 5, claims softened, INR quotes verified.
-                </span>
-              </div>
-              <div className="hero-cap-item">
-                <span className="hero-cap-step">Stage PDF</span>
-                <span className="hero-cap-title">Print-Ready A4 Dossier</span>
-                <span className="hero-cap-desc">
-                  Executive cover, 20-category summary table, and clean page-break-safe business cards.
-                </span>
-              </div>
+            <div className="hero-caps hero-caps-4">
+              {(
+                [
+                  ['A', 'Scout', 'Geocode & harvest 5 sequential Overpass batches across 20 SMB categories.'],
+                  ['AC', 'Audit', 'Clean noise, dedup, classify, detect franchises & auto-find real contacts.'],
+                  ['B', 'Architect', 'Design Website / WhatsApp AI solutions & INR quotes in batches of 5.'],
+                  ['BC', 'Verify', 'Check exaggerated claims, INR bands, ownership & connect links for PDF.'],
+                ] as Array<[CoreStepId, string, string]>
+              ).map(([id, title, desc]) => {
+                const cfg = settings.stepConfigs[id];
+                const hasKey = Boolean(cfg.apiKey.trim());
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className="hero-cap-item"
+                    onClick={() => openStepSettings(id)}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                      <span className="hero-cap-step">
+                        Step {id === 'AC' ? 'A-C' : id === 'BC' ? 'B-C' : id}
+                      </span>
+                      <span className={`m3-key-chip ${hasKey ? 'ready' : 'missing'}`}>
+                        <KeyRound size={10} />
+                        <span>{hasKey ? (cfg.provider === 'gemini' ? 'Gemini' : 'Groq') : 'Set key'}</span>
+                      </span>
+                    </div>
+                    <span className="hero-cap-title">{title}</span>
+                    <span className="hero-cap-desc">{desc}</span>
+                  </button>
+                );
+              })}
             </div>
           </section>
         ) : (
@@ -1005,18 +1078,18 @@ export function App() {
             <PipelineStepper
               stageStates={stageStates}
               stats={stats}
+              settings={settings}
               isRunning={isRunning}
               hasRawElements={Boolean(session && session.rawElements.length > 0)}
               hasLeads={hasLeads}
               hasArchitectedLeads={Boolean(session && session.leads.some((l) => Boolean(l.solution)))}
               pendingBCount={pendingBCount}
-              hasActiveKey={Boolean(activeApiKey)}
               onRunStageA={handleRunStageAOnly}
               onRunStageAC={handleRunStageACOnly}
               onRunStageB={handleRunStageBOnly}
               onRunStageBC={handleRunStageBCOnly}
               onOpenPdf={() => setActiveTab('pdf')}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenStepKey={openStepSettings}
             />
 
             {hasLeads && (
@@ -1130,7 +1203,7 @@ export function App() {
                     leads={session!.leads}
                     isEnrichingContacts={isEnrichingContacts}
                     enrichingLeadId={enrichingLeadId}
-                    hasGeminiKey={Boolean(settings.geminiApiKey.trim())}
+                    hasGeminiKey={hasGeminiACKey}
                     onFindContactsBatch={() => void handleFindContactsBatch()}
                     onFindSingleContact={(id) => void handleFindSingleContact(id)}
                     onEditContact={(lead) => setEditingLead(lead)}
@@ -1177,8 +1250,11 @@ export function App() {
 
       <SettingsModal
         open={settingsOpen}
+        initialStep={settingsInitialStep}
         settings={settings}
         onUpdateSettings={updateSettings}
+        onUpdateStepConfig={updateStepConfig}
+        onApplyConfigToAllSteps={applyConfigToAllSteps}
         onClose={() => setSettingsOpen(false)}
       />
 
