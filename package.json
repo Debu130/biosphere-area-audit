@@ -1,0 +1,31 @@
+{
+  "name": "biosphere-audit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "cap:sync": "npm run build && npx cap sync android",
+    "apk:release": "npm run cap:sync && cd android && ./gradlew -I mirror.init.gradle assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.5"
+  }
+}

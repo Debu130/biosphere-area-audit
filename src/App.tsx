@@ -1,0 +1,880 @@
+import {
+  Code2,
+  FileText,
+  KeyRound,
+  Layers,
+  Play,
+  Search,
+  Sparkles,
+  Terminal,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { JsonInspector } from './components/JsonInspector';
+import { LeadExplorer } from './components/LeadExplorer';
+import { LiveLogPanel } from './components/LiveLogPanel';
+import { MasterPdfReport } from './components/MasterPdfReport';
+import { PipelineStepper } from './components/PipelineStepper';
+import { SettingsModal } from './components/SettingsModal';
+import { TopControlBar } from './components/TopControlBar';
+import { createSampleCanningSession } from './data/sampleCanning';
+import { formatInr } from './data/taxonomy';
+import { runStageA } from './pipeline/stageA';
+import { runStageAC } from './pipeline/stageAC';
+import { runStageB } from './pipeline/stageB';
+import { runStageBC } from './pipeline/stageBC';
+import type {
+  AppSettings,
+  AuditSession,
+  PipelineLogEntry,
+  PipelineStageId,
+  ScanRadiusOption,
+  StageState,
+} from './types/audit';
+import { printMasterPdf } from './utils/nativeBridge';
+import {
+  clearSavedSession,
+  computeAuditStats,
+  createEmptyStageStates,
+  exportLeadsCsv,
+  exportSessionJson,
+  loadSavedSession,
+  loadSettings,
+  saveSession,
+  saveSettings,
+} from './utils/storage';
+
+type ActiveTab = 'leads' | 'pdf' | 'logs' | 'json';
+
+function makeLogTime(): string {
+  return new Date().toLocaleTimeString('en-IN', {
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+export function App() {
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const [session, setSession] = useState<AuditSession | null>(() => loadSavedSession());
+  const [areaQuery, setAreaQuery] = useState<string>(
+    () => loadSavedSession()?.areaQuery || 'Canning, West Bengal'
+  );
+  const [activeTab, setActiveTab] = useState<ActiveTab>('leads');
+  const [logs, setLogs] = useState<PipelineLogEntry[]>([]);
+  const [isRunning, setIsRunning] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const heroImportRef = useRef<HTMLInputElement>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  const appendLog = useCallback(
+    (stage: PipelineStageId | 'SYS', level: PipelineLogEntry['level'], message: string) => {
+      setLogs((prev) => [
+        ...prev.slice(-299),
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: makeLogTime(),
+          stage,
+          level,
+          message,
+        },
+      ]);
+    },
+    []
+  );
+
+  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const commitSession = useCallback((updater: (prev: AuditSession) => AuditSession) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      saveSession(next);
+      return next;
+    });
+  }, []);
+
+  const setStageState = useCallback(
+    (stage: PipelineStageId, patch: Partial<StageState>) => {
+      commitSession((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        stageStates: {
+          ...prev.stageStates,
+          [stage]: { ...prev.stageStates[stage], ...patch },
+        },
+      }));
+    },
+    [commitSession]
+  );
+
+  const sessionArea = session?.areaQuery;
+  useEffect(() => {
+    document.title = sessionArea
+      ? `${sessionArea} — Biosphere Area Audit`
+      : 'Biosphere — Area Audit & PDF Generator';
+  }, [sessionArea]);
+
+  const activeApiKey =
+    settings.provider === 'gemini' ? settings.geminiApiKey.trim() : settings.groqApiKey.trim();
+  const activeModel = settings.provider === 'gemini' ? settings.geminiModel : settings.groqModel;
+
+  const handleLoadSample = useCallback(() => {
+    const sample = createSampleCanningSession();
+    setSession(sample);
+    saveSession(sample);
+    setAreaQuery(sample.areaQuery);
+    setActiveTab('leads');
+    setLogs([]);
+    appendLog('SYS', 'info', 'Loaded Canning, West Bengal sample preview (all 20 categories).');
+    appendLog('A', 'success', `Sample harvest: ${sample.stats.rawOsmCount} OSM elements.`);
+    appendLog(
+      'AC',
+      'success',
+      `Deduplicated ${sample.stats.duplicatesMergedCount} duplicate(s), stripped ${sample.stats.strippedNoiseCount} noise record(s) → ${sample.stats.approvedACCount} approved.`
+    );
+    appendLog('B', 'success', `Sample blueprints ready for ${sample.stats.architectedBCount} SMBs.`);
+    appendLog('BC', 'success', `Compliance check passed: ${sample.stageStates.BC.detail}.`);
+    appendLog('PDF', 'success', 'A4 Master Dossier ready. Tap "Save PDF" anytime.');
+    showToast('Loaded Canning, West Bengal sample');
+  }, [appendLog, showToast]);
+
+  const handleClearSession = useCallback(() => {
+    clearSavedSession();
+    setSession(null);
+    setLogs([]);
+    setActiveTab('leads');
+    showToast('Cleared audit session');
+  }, [showToast]);
+
+  const handleRunFullScan = useCallback(async () => {
+    const trimmedArea = areaQuery.trim();
+    if (!trimmedArea) {
+      showToast('Enter a target town or city first.');
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsRunning(true);
+    setActiveTab('leads');
+    setLogs([]);
+
+    const now = new Date().toISOString();
+    const initialSession: AuditSession = {
+      id: `audit-${Date.now()}`,
+      createdAt: now,
+      updatedAt: now,
+      isSampleData: false,
+      areaQuery: trimmedArea,
+      providerUsed: activeApiKey ? settings.provider : 'offline_heuristic',
+      modelUsed: activeApiKey ? activeModel : 'pending-llm-key',
+      rawElements: [],
+      strippedRecords: [],
+      mergedDuplicates: [],
+      leads: [],
+      stageStates: {
+        ...createEmptyStageStates(),
+        A: { status: 'running', progress: 4, detail: 'Geocoding area...', startedAt: now },
+      },
+      stats: computeAuditStats([], 0, 0, 0),
+    };
+
+    setSession(initialSession);
+    saveSession(initialSession);
+
+    try {
+      const stageAResult = await runStageA(
+        trimmedArea,
+        settings.radiusKm,
+        {
+          onLog: (lvl, msg) => appendLog('A', lvl, msg),
+          onProgress: (progress, detail) =>
+            setStageState('A', { status: 'running', progress, detail }),
+          onBatchComplete: (batchElements) => {
+            commitSession((prev) => {
+              const rawElements = [...prev.rawElements, ...batchElements];
+              return {
+                ...prev,
+                rawElements,
+                updatedAt: new Date().toISOString(),
+                stats: computeAuditStats(
+                  prev.leads,
+                  rawElements.length,
+                  prev.strippedRecords.length,
+                  prev.mergedDuplicates.length
+                ),
+              };
+            });
+          },
+        },
+        controller.signal
+      );
+
+      commitSession((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        geocodedArea: stageAResult.geocodedArea,
+        rawElements: stageAResult.rawElements,
+        stageStates: {
+          ...prev.stageStates,
+          A: {
+            status: 'completed',
+            progress: 100,
+            detail: `${stageAResult.rawElements.length} elements`,
+            completedAt: new Date().toISOString(),
+          },
+          AC: { status: 'running', progress: 20, detail: 'Auditing & classifying...' },
+        },
+      }));
+
+      const acResult = runStageAC(
+        stageAResult.rawElements,
+        stageAResult.geocodedArea.displayName.split(',')[0] || trimmedArea,
+        (lvl, msg) => appendLog('AC', lvl, msg)
+      );
+
+      let currentLeads = acResult.leads;
+      const acDoneAt = new Date().toISOString();
+
+      commitSession((prev) => ({
+        ...prev,
+        updatedAt: acDoneAt,
+        strippedRecords: acResult.strippedRecords,
+        mergedDuplicates: acResult.mergedDuplicates,
+        leads: currentLeads,
+        stats: computeAuditStats(
+          currentLeads,
+          stageAResult.rawElements.length,
+          acResult.strippedRecords.length,
+          acResult.mergedDuplicates.length
+        ),
+        stageStates: {
+          ...prev.stageStates,
+          AC: {
+            status: 'completed',
+            progress: 100,
+            detail: `${currentLeads.length} kept · ${acResult.strippedRecords.length} stripped`,
+            completedAt: acDoneAt,
+          },
+        },
+      }));
+
+      if (currentLeads.length === 0) {
+        appendLog(
+          'SYS',
+          'warn',
+          'No SMB businesses found in this bounding box. Try widening the radius.'
+        );
+        setStageState('B', { status: 'skipped', progress: 0, detail: 'No leads found' });
+        setStageState('BC', { status: 'skipped', progress: 0, detail: 'Skipped' });
+        setStageState('PDF', { status: 'idle', progress: 0, detail: 'No data' });
+        showToast('No businesses found — try a wider radius.');
+        return;
+      }
+
+      if (!activeApiKey) {
+        appendLog(
+          'B',
+          'warn',
+          `No ${settings.provider.toUpperCase()} API key saved. Add a free key or tap Offline draft.`
+        );
+        setStageState('B', { status: 'paused', progress: 0, detail: 'Needs API key or draft' });
+        setStageState('BC', { status: 'idle', progress: 0, detail: 'Waiting on Stage B' });
+        setStageState('PDF', { status: 'completed', progress: 100, detail: 'Directory ready' });
+        showToast('Scan complete — add a free key or click Offline draft.');
+        return;
+      }
+
+      setStageState('B', {
+        status: 'running',
+        progress: 5,
+        detail: `Running ${settings.provider.toUpperCase()}...`,
+      });
+      currentLeads = await runStageB(
+        currentLeads,
+        {
+          provider: settings.provider,
+          apiKey: activeApiKey,
+          model: activeModel,
+          areaName: trimmedArea,
+          maxShops: settings.maxShopsForLlm,
+          offlineMode: false,
+          onLog: (lvl, msg) => appendLog('B', lvl, msg),
+          onProgress: (progress, detail) =>
+            setStageState('B', { status: 'running', progress, detail }),
+          onBatchUpdated: (updated) => {
+            commitSession((prev) => ({
+              ...prev,
+              updatedAt: new Date().toISOString(),
+              leads: updated,
+              stats: computeAuditStats(
+                updated,
+                prev.rawElements.length,
+                prev.strippedRecords.length,
+                prev.mergedDuplicates.length
+              ),
+            }));
+          },
+        },
+        controller.signal
+      );
+
+      setStageState('B', {
+        status: 'completed',
+        progress: 100,
+        detail: `${currentLeads.filter((l) => l.solution).length} architected`,
+        completedAt: new Date().toISOString(),
+      });
+
+      setStageState('BC', { status: 'running', progress: 40, detail: 'Checking claims & INR...' });
+      const bcResult = runStageBC(currentLeads, (lvl, msg) => appendLog('BC', lvl, msg));
+
+      commitSession((prev) => ({
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        providerUsed: settings.provider,
+        modelUsed: activeModel,
+        leads: bcResult.leads,
+        stats: computeAuditStats(
+          bcResult.leads,
+          prev.rawElements.length,
+          prev.strippedRecords.length,
+          prev.mergedDuplicates.length
+        ),
+        stageStates: {
+          ...prev.stageStates,
+          BC: {
+            status: 'completed',
+            progress: 100,
+            detail: `${bcResult.approvedCount} verified · ${bcResult.totalClaimsSanitized} softened`,
+            completedAt: new Date().toISOString(),
+          },
+          PDF: {
+            status: 'completed',
+            progress: 100,
+            detail: 'Ready for PDF',
+            completedAt: new Date().toISOString(),
+          },
+        },
+      }));
+
+      appendLog('PDF', 'success', 'Master A4 PDF ready. Tap "Save PDF" anytime.');
+      showToast(`${bcResult.approvedCount} leads verified & ready for PDF`);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        appendLog('SYS', 'warn', 'Scan stopped. Completed progress remains saved.');
+        commitSession((prev) => {
+          const nextStages = { ...prev.stageStates };
+          (Object.keys(nextStages) as PipelineStageId[]).forEach((k) => {
+            if (nextStages[k].status === 'running') {
+              nextStages[k] = { ...nextStages[k], status: 'paused', detail: 'Stopped' };
+            }
+          });
+          return { ...prev, stageStates: nextStages };
+        });
+        showToast('Scan stopped — progress saved');
+      } else {
+        const message = err instanceof Error ? err.message : 'Unexpected pipeline error';
+        appendLog('SYS', 'error', message);
+        commitSession((prev) => {
+          const nextStages = { ...prev.stageStates };
+          (Object.keys(nextStages) as PipelineStageId[]).forEach((k) => {
+            if (nextStages[k].status === 'running') {
+              nextStages[k] = { ...nextStages[k], status: 'error', detail: message.slice(0, 60) };
+            }
+          });
+          return { ...prev, stageStates: nextStages };
+        });
+        showToast(`Error: ${message.slice(0, 72)}`);
+      }
+    } finally {
+      setIsRunning(false);
+      abortRef.current = null;
+    }
+  }, [areaQuery, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]);
+
+  const handleRunStageBAndBC = useCallback(
+    async (offlineMode: boolean) => {
+      if (!session || session.leads.length === 0) return;
+      if (!offlineMode && !activeApiKey) {
+        setSettingsOpen(true);
+        return;
+      }
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setIsRunning(true);
+
+      try {
+        setStageState('B', {
+          status: 'running',
+          progress: 5,
+          detail: offlineMode ? 'Drafting offline...' : `Running ${settings.provider.toUpperCase()}...`,
+        });
+
+        const updatedLeads = await runStageB(
+          session.leads,
+          {
+            provider: settings.provider,
+            apiKey: activeApiKey,
+            model: activeModel,
+            areaName: session.areaQuery,
+            maxShops: settings.maxShopsForLlm,
+            offlineMode,
+            onLog: (lvl, msg) => appendLog('B', lvl, msg),
+            onProgress: (progress, detail) =>
+              setStageState('B', { status: 'running', progress, detail }),
+            onBatchUpdated: (updated) => {
+              commitSession((prev) => ({
+                ...prev,
+                updatedAt: new Date().toISOString(),
+                leads: updated,
+                stats: computeAuditStats(
+                  updated,
+                  prev.rawElements.length,
+                  prev.strippedRecords.length,
+                  prev.mergedDuplicates.length
+                ),
+              }));
+            },
+          },
+          controller.signal
+        );
+
+        const bcResult = runStageBC(updatedLeads, (lvl, msg) => appendLog('BC', lvl, msg));
+
+        commitSession((prev) => ({
+          ...prev,
+          updatedAt: new Date().toISOString(),
+          providerUsed: offlineMode ? 'offline_heuristic' : settings.provider,
+          modelUsed: offlineMode ? 'biosphere-rule-engine-v1' : activeModel,
+          leads: bcResult.leads,
+          stats: computeAuditStats(
+            bcResult.leads,
+            prev.rawElements.length,
+            prev.strippedRecords.length,
+            prev.mergedDuplicates.length
+          ),
+          stageStates: {
+            ...prev.stageStates,
+            B: {
+              status: 'completed',
+              progress: 100,
+              detail: `${bcResult.leads.filter((l) => l.solution).length} architected`,
+              completedAt: new Date().toISOString(),
+            },
+            BC: {
+              status: 'completed',
+              progress: 100,
+              detail: `${bcResult.approvedCount} verified · ${bcResult.totalClaimsSanitized} softened`,
+              completedAt: new Date().toISOString(),
+            },
+            PDF: {
+              status: 'completed',
+              progress: 100,
+              detail: 'Ready for PDF',
+              completedAt: new Date().toISOString(),
+            },
+          },
+        }));
+
+        showToast(`${bcResult.approvedCount} leads verified`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Stage B error';
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          appendLog('SYS', 'warn', 'Stage B stopped.');
+          setStageState('B', { status: 'paused', detail: 'Paused' });
+        } else {
+          appendLog('B', 'error', message);
+          setStageState('B', { status: 'error', detail: message.slice(0, 60) });
+          showToast(message.slice(0, 72));
+        }
+      } finally {
+        setIsRunning(false);
+        abortRef.current = null;
+      }
+    },
+    [session, activeApiKey, activeModel, settings, appendLog, commitSession, setStageState, showToast]
+  );
+
+  const handleStopScan = useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
+  const handlePrintPdf = useCallback(() => {
+    if (!session || session.leads.length === 0) return;
+    const jobName = `Biosphere-Audit-${session.areaQuery.replace(/[^a-zA-Z0-9]+/g, '-')}`;
+    appendLog('PDF', 'info', 'Opening Print / Save as PDF dialog (ISO A4)...');
+    void printMasterPdf(jobName);
+  }, [session, appendLog]);
+
+  const handleImportJson = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as AuditSession;
+        if (!parsed || !Array.isArray(parsed.leads) || !parsed.areaQuery) {
+          throw new Error('Invalid backup JSON file.');
+        }
+        setSession(parsed);
+        saveSession(parsed);
+        setAreaQuery(parsed.areaQuery);
+        setActiveTab('leads');
+        appendLog('SYS', 'success', `Restored "${parsed.areaQuery}" (${parsed.leads.length} leads).`);
+        showToast(`Restored ${parsed.leads.length} leads`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to import JSON');
+      }
+    },
+    [appendLog, showToast]
+  );
+
+  const hasSession = Boolean(session);
+  const hasLeads = Boolean(session && session.leads.length > 0);
+  const stageStates = session?.stageStates ?? createEmptyStageStates();
+  const stats = session?.stats ?? computeAuditStats([], 0, 0, 0);
+  const pendingBCount = session
+    ? session.leads.filter(
+        (l) => !l.solution || (Boolean(activeApiKey) && l.solution.source === 'offline_heuristic')
+      ).length
+    : 0;
+
+  return (
+    <div className="app-shell">
+      <TopControlBar
+        areaQuery={areaQuery}
+        onAreaQueryChange={setAreaQuery}
+        settings={settings}
+        onUpdateSettings={updateSettings}
+        isRunning={isRunning}
+        hasLeads={hasLeads}
+        showSearchInBar={hasSession}
+        onRunFullScan={handleRunFullScan}
+        onStopScan={handleStopScan}
+        onPrintPdf={handlePrintPdf}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onGoHome={() => setActiveTab('leads')}
+      />
+
+      <main className="main-container">
+        {!hasSession ? (
+          /* Serene Google-Style Home / Empty State */
+          <section className="hero-empty no-print">
+            <h1 className="hero-title">Audit any local market</h1>
+            <p className="hero-sub">
+              Discover small businesses across 20 categories from OpenStreetMap, design AI &amp; web
+              solutions in free batches of 5, and export a clean A4 Master PDF.
+            </p>
+
+            <form
+              className="hero-search-pill"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleRunFullScan();
+              }}
+            >
+              <span className="search-lead-icon" aria-hidden="true">
+                <Search size={18} />
+              </span>
+              <input
+                id="area-input"
+                type="text"
+                className="top-area-input"
+                style={{ fontSize: '0.98rem' }}
+                placeholder="Enter town or city (e.g., Canning, West Bengal)"
+                value={areaQuery}
+                onChange={(e) => setAreaQuery(e.target.value)}
+                autoComplete="off"
+                aria-label="Target Town, City, or Area"
+              />
+              <select
+                id="radius-select"
+                className="radius-chip-select"
+                value={settings.radiusKm}
+                onChange={(e) => updateSettings({ radiusKm: e.target.value as ScanRadiusOption })}
+                aria-label="Scan Radius"
+              >
+                <option value="1.5">1.5 km</option>
+                <option value="3">3 km</option>
+                <option value="5">5 km</option>
+                <option value="full">Full area</option>
+              </select>
+              <button id="btn-run-full-scan" type="submit" className="btn btn-primary">
+                <Play size={14} fill="currentColor" />
+                <span>Run scan</span>
+              </button>
+            </form>
+
+            <div className="hero-quick-links">
+              <button
+                id="btn-load-sample"
+                type="button"
+                className="btn btn-tonal-brand btn-sm"
+                onClick={handleLoadSample}
+              >
+                <Sparkles size={14} />
+                <span>Try Canning sample</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <KeyRound size={14} />
+                <span>{activeApiKey ? `${settings.provider === 'gemini' ? 'Gemini' : 'Groq'} key ready` : 'Add free API key'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => heroImportRef.current?.click()}
+              >
+                <Upload size={14} />
+                <span>Restore JSON</span>
+              </button>
+              <input
+                ref={heroImportRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImportJson(f);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+
+            <div className="hero-caps">
+              <div className="hero-cap-item">
+                <span className="hero-cap-step">Stage A · A-C</span>
+                <span className="hero-cap-title">Scout &amp; Deduplicate</span>
+                <span className="hero-cap-desc">
+                  5 sequential Overpass batches (2.5s delay), noise stripped, tagged into 20 SMB categories.
+                </span>
+              </div>
+              <div className="hero-cap-item">
+                <span className="hero-cap-step">Stage B · B-C</span>
+                <span className="hero-cap-title">Architect &amp; Verify</span>
+                <span className="hero-cap-desc">
+                  Gemini or Groq free tier in batches of 5, claims softened, INR quotes verified.
+                </span>
+              </div>
+              <div className="hero-cap-item">
+                <span className="hero-cap-step">Stage PDF</span>
+                <span className="hero-cap-title">Print-Ready A4 Dossier</span>
+                <span className="hero-cap-desc">
+                  Executive cover, 20-category summary table, and clean page-break-safe business cards.
+                </span>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            {session?.isSampleData && (
+              <div className="sample-banner no-print">
+                <span>
+                  Viewing <strong>Canning, West Bengal sample data</strong> across all 20 categories.
+                  Search any town above for live OpenStreetMap data.
+                </span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={handleClearSession}>
+                  <Trash2 size={14} />
+                  <span>Close sample</span>
+                </button>
+              </div>
+            )}
+
+            <PipelineStepper
+              stageStates={stageStates}
+              stats={stats}
+              isRunning={isRunning}
+              pendingBCount={pendingBCount}
+              hasActiveKey={Boolean(activeApiKey)}
+              onRunStageBAndBC={handleRunStageBAndBC}
+              onOpenSettings={() => setSettingsOpen(true)}
+            />
+
+            {hasLeads && (
+              <section className="surface-card kpi-card no-print" aria-label="Audit Summary Metrics">
+                <div className="kpi-cell">
+                  <span className="kpi-label">Harvested</span>
+                  <span className="kpi-value">{stats.rawOsmCount}</span>
+                  <span className="kpi-sub">5 batches</span>
+                </div>
+                <div className="kpi-cell">
+                  <span className="kpi-label">Cleaned</span>
+                  <span className="kpi-value">
+                    {stats.strippedNoiseCount} / {stats.duplicatesMergedCount}
+                  </span>
+                  <span className="kpi-sub">noise / dups</span>
+                </div>
+                <div className="kpi-cell">
+                  <span className="kpi-label">Verified</span>
+                  <span className="kpi-value accent">{stats.approvedBCCount}</span>
+                  <span className="kpi-sub">of {stats.approvedACCount} SMBs</span>
+                </div>
+                <div className="kpi-cell">
+                  <span className="kpi-label">No website</span>
+                  <span className="kpi-value">{stats.noWebsiteCount}</span>
+                  <span className="kpi-sub">
+                    {stats.approvedACCount > 0
+                      ? `${Math.round((stats.noWebsiteCount / stats.approvedACCount) * 100)}% gap`
+                      : '—'}
+                  </span>
+                </div>
+                <div className="kpi-cell">
+                  <span className="kpi-label">Setup pipeline</span>
+                  <span className="kpi-value accent">{formatInr(stats.totalSetupPipelineInr)}</span>
+                  <span className="kpi-sub">estimated INR</span>
+                </div>
+                <div className="kpi-cell">
+                  <span className="kpi-label">Monthly MRR</span>
+                  <span className="kpi-value">{formatInr(stats.totalMonthlyRetainerInr)}</span>
+                  <span className="kpi-sub">retainers</span>
+                </div>
+              </section>
+            )}
+
+            <div className="workspace-bar no-print">
+              <div className="segmented" role="tablist" aria-label="Workspace views">
+                <button
+                  id="tab-leads"
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'leads'}
+                  className={`seg-btn ${activeTab === 'leads' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('leads')}
+                >
+                  <Layers size={15} />
+                  <span>Leads</span>
+                  <span className="seg-count">{session?.leads.length ?? 0}</span>
+                </button>
+                <button
+                  id="tab-pdf"
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'pdf'}
+                  className={`seg-btn ${activeTab === 'pdf' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('pdf')}
+                >
+                  <FileText size={15} />
+                  <span>PDF Report</span>
+                </button>
+                <button
+                  id="tab-logs"
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'logs'}
+                  className={`seg-btn ${activeTab === 'logs' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('logs')}
+                >
+                  <Terminal size={15} />
+                  <span>Logs</span>
+                  <span className="seg-count">{logs.length}</span>
+                </button>
+                <button
+                  id="tab-json"
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'json'}
+                  className={`seg-btn ${activeTab === 'json' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('json')}
+                >
+                  <Code2 size={15} />
+                  <span>JSON</span>
+                </button>
+              </div>
+
+              {session && !session.isSampleData && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={isRunning}
+                  onClick={handleClearSession}
+                >
+                  <Trash2 size={14} />
+                  <span>New scan</span>
+                </button>
+              )}
+            </div>
+
+            <div className="screen-workspace-content">
+              {activeTab === 'leads' &&
+                (hasLeads ? (
+                  <LeadExplorer
+                    leads={session!.leads}
+                    onExportJson={() => session && void exportSessionJson(session)}
+                    onExportCsv={() => session && void exportLeadsCsv(session)}
+                    onImportJson={handleImportJson}
+                  />
+                ) : (
+                  <section
+                    className="surface-card"
+                    style={{ padding: 36, textAlign: 'center', color: 'var(--ink-secondary)' }}
+                  >
+                    {isRunning
+                      ? 'Harvesting OpenStreetMap businesses across 5 sequential batches...'
+                      : 'No businesses harvested yet for this query.'}
+                  </section>
+                ))}
+
+              {activeTab === 'pdf' &&
+                (hasLeads ? (
+                  <MasterPdfReport session={session!} onPrintPdf={handlePrintPdf} />
+                ) : (
+                  <section
+                    className="surface-card"
+                    style={{ padding: 36, textAlign: 'center', color: 'var(--ink-secondary)' }}
+                  >
+                    PDF report will be ready once leads are collected.
+                  </section>
+                ))}
+
+              {activeTab === 'logs' && <LiveLogPanel logs={logs} onClear={() => setLogs([])} />}
+
+              {activeTab === 'json' && <JsonInspector session={session} />}
+            </div>
+
+            {hasLeads && (
+              <div className="print-only-container" aria-hidden="true">
+                <MasterPdfReport session={session!} showPreviewBar={false} />
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        onUpdateSettings={updateSettings}
+        onClose={() => setSettingsOpen(false)}
+      />
+
+      {toast && (
+        <div className="toast no-print" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,15 @@
+{
+  "appId": "com.biosphere.areaaudit",
+  "appName": "Biosphere Area Audit",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#f5f6f3",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

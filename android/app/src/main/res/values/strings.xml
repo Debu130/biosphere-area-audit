@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Biosphere Area Audit</string>
+    <string name="title_activity_main">Biosphere Area Audit</string>
+    <string name="package_name">com.biosphere.areaaudit</string>
+    <string name="custom_url_scheme">com.biosphere.areaaudit</string>
+</resources>

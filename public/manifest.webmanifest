@@ -1,0 +1,10 @@
+{
+  "name": "Biosphere Area Audit & PDF Generator",
+  "short_name": "Biosphere Audit",
+  "description": "Zero-cost 5-stage OpenStreetMap SMB prospecting, AI solution architecture, compliance audit, and A4 Master PDF generator.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f5f6f3",
+  "theme_color": "#0f6a4a",
+  "orientation": "any"
+}
