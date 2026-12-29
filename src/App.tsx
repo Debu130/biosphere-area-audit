@@ -11,7 +11,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatedNumber } from './components/AnimatedNumber';
 import { ContactEditModal } from './components/ContactEditModal';
+import { IntroSplash } from './components/IntroSplash';
 import { JsonInspector } from './components/JsonInspector';
 import { LeadExplorer } from './components/LeadExplorer';
 import { LiveLogPanel } from './components/LiveLogPanel';
@@ -82,7 +84,12 @@ export function App() {
   const [editingLead, setEditingLead] = useState<AuditLead | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialStep, setSettingsInitialStep] = useState<CoreStepId>('A');
+  const [showIntro, setShowIntro] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+
+  const handleFinishIntro = useCallback(() => {
+    setShowIntro(false);
+  }, []);
 
   const openStepSettings = useCallback((step: CoreStepId = 'A') => {
     setSettingsInitialStep(step);
@@ -916,12 +923,14 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {showIntro && <IntroSplash onFinish={handleFinishIntro} />}
+
       <TopControlBar
         areaQuery={areaQuery}
         onAreaQueryChange={setAreaQuery}
         settings={settings}
         onUpdateSettings={updateSettings}
-        isRunning={isRunning}
+        isRunning={isRunning || isEnrichingContacts}
         hasLeads={hasLeads}
         showSearchInBar={hasSession}
         onRunFullScan={handleRunFullScan}
@@ -1096,24 +1105,31 @@ export function App() {
               <section className="surface-card kpi-card no-print" aria-label="Audit Summary Metrics">
                 <div className="kpi-cell">
                   <span className="kpi-label">Harvested</span>
-                  <span className="kpi-value">{stats.rawOsmCount}</span>
+                  <span className="kpi-value">
+                    <AnimatedNumber value={stats.rawOsmCount} />
+                  </span>
                   <span className="kpi-sub">5 batches</span>
                 </div>
                 <div className="kpi-cell">
                   <span className="kpi-label">Cleaned</span>
                   <span className="kpi-value">
-                    {stats.strippedNoiseCount} / {stats.duplicatesMergedCount}
+                    <AnimatedNumber value={stats.strippedNoiseCount} /> /{' '}
+                    <AnimatedNumber value={stats.duplicatesMergedCount} />
                   </span>
                   <span className="kpi-sub">noise / dups</span>
                 </div>
                 <div className="kpi-cell">
                   <span className="kpi-label">Verified</span>
-                  <span className="kpi-value accent">{stats.approvedBCCount}</span>
+                  <span className="kpi-value accent">
+                    <AnimatedNumber value={stats.approvedBCCount} />
+                  </span>
                   <span className="kpi-sub">of {stats.approvedACCount} SMBs</span>
                 </div>
                 <div className="kpi-cell">
                   <span className="kpi-label">No website</span>
-                  <span className="kpi-value">{stats.noWebsiteCount}</span>
+                  <span className="kpi-value">
+                    <AnimatedNumber value={stats.noWebsiteCount} />
+                  </span>
                   <span className="kpi-sub">
                     {stats.approvedACCount > 0
                       ? `${Math.round((stats.noWebsiteCount / stats.approvedACCount) * 100)}% gap`
@@ -1122,12 +1138,16 @@ export function App() {
                 </div>
                 <div className="kpi-cell">
                   <span className="kpi-label">Setup pipeline</span>
-                  <span className="kpi-value accent">{formatInr(stats.totalSetupPipelineInr)}</span>
+                  <span className="kpi-value accent">
+                    <AnimatedNumber value={stats.totalSetupPipelineInr} formatter={formatInr} />
+                  </span>
                   <span className="kpi-sub">estimated INR</span>
                 </div>
                 <div className="kpi-cell">
                   <span className="kpi-label">Monthly MRR</span>
-                  <span className="kpi-value">{formatInr(stats.totalMonthlyRetainerInr)}</span>
+                  <span className="kpi-value">
+                    <AnimatedNumber value={stats.totalMonthlyRetainerInr} formatter={formatInr} />
+                  </span>
                   <span className="kpi-sub">retainers</span>
                 </div>
               </section>

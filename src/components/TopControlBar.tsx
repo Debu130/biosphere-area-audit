@@ -144,6 +144,7 @@ export function TopControlBar({
           </button>
         </div>
       </div>
+      <div className={`top-aurora-ribbon ${isRunning ? 'active' : ''}`} aria-hidden="true" />
     </header>
   );
 }
