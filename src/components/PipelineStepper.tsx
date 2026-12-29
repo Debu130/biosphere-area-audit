@@ -16,6 +16,8 @@ import type {
   PipelineStageId,
   StageState,
 } from '../types/audit';
+import { getStepQuotaSummary } from '../utils/quotaTracker';
+import { useQuotaVersion } from '../utils/useQuotaVersion';
 
 interface PipelineStepperProps {
   stageStates: Record<PipelineStageId, StageState>;
@@ -72,6 +74,9 @@ export function PipelineStepper({
   onOpenPdf,
   onOpenStepKey,
 }: PipelineStepperProps) {
+  const quotaVersion = useQuotaVersion();
+  void quotaVersion;
+
   const renderAction = (id: CoreStepId) => {
     const stepCfg = settings.stepConfigs[id];
     const hasKey = Boolean(stepCfg.apiKey.trim());
@@ -178,6 +183,7 @@ export function PipelineStepper({
           const st = stageStates[meta.id];
           const cfg = settings.stepConfigs[meta.id];
           const hasKey = Boolean(cfg.apiKey.trim());
+          const q = getStepQuotaSummary(meta.id, cfg);
           return (
             <article key={meta.id} className={`m3-step-card ${st.status}`}>
               <div className="m3-step-top">
@@ -198,10 +204,14 @@ export function PipelineStepper({
                   type="button"
                   className={`m3-key-chip ${hasKey ? 'ready' : 'missing'}`}
                   onClick={() => onOpenStepKey(meta.id)}
-                  title={`Configure Step ${meta.code} API key`}
+                  title={`Configure Step ${meta.code} API key · ${q.usedPercent}% used today`}
                 >
                   <KeyRound size={11} />
-                  <span>{hasKey ? (cfg.provider === 'gemini' ? 'Gemini' : 'Groq') : 'Key'}</span>
+                  <span>
+                    {hasKey
+                      ? `${cfg.provider === 'gemini' ? 'Gemini' : 'Groq'} · ${q.usedPercent}%`
+                      : 'Key'}
+                  </span>
                 </button>
               </div>
 

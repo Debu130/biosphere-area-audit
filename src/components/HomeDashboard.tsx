@@ -20,7 +20,9 @@ import type {
   PdfExportRecord,
   ScanRadiusOption,
 } from '../types/audit';
+import { getStepQuotaSummary } from '../utils/quotaTracker';
 import { countConfiguredStepKeys } from '../utils/storage';
+import { useQuotaVersion } from '../utils/useQuotaVersion';
 
 interface HomeDashboardProps {
   areaQuery: string;
@@ -73,6 +75,8 @@ export function HomeDashboard({
   const [historyFilter, setHistoryFilter] = useState('');
   const heroImportRef = useRef<HTMLInputElement>(null);
   const configuredKeyCount = countConfiguredStepKeys(settings);
+  const quotaVersion = useQuotaVersion();
+  void quotaVersion;
 
   const filteredHistory = useMemo(() => {
     const q = historyFilter.trim().toLowerCase();
@@ -198,6 +202,7 @@ export function HomeDashboard({
           ).map(([id, title, desc]) => {
             const cfg = settings.stepConfigs[id];
             const hasKey = Boolean(cfg.apiKey.trim());
+            const q = getStepQuotaSummary(id, cfg);
             return (
               <button
                 key={id}
@@ -223,6 +228,18 @@ export function HomeDashboard({
                 </div>
                 <span className="hero-cap-title">{title}</span>
                 <span className="hero-cap-desc">{desc}</span>
+                <div className="quota-mini">
+                  <div className="quota-mini-head">
+                    <span>{q.usedPercent}% used</span>
+                    <span className="mono">{q.requestsToday} req</span>
+                  </div>
+                  <div className="quota-mini-track" aria-hidden="true">
+                    <div
+                      className={`quota-bar-fill tone-${q.tone}`}
+                      style={{ width: `${Math.max(q.requestsToday > 0 ? 4 : 0, q.usedPercent)}%` }}
+                    />
+                  </div>
+                </div>
               </button>
             );
           })}

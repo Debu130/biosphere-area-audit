@@ -2,12 +2,12 @@
 
 A clean, zero-cost, 5-stage OpenStreetMap SMB prospecting & AI solution audit tool for web and Android — no n8n and no paid third-party services required.
 
-## Download Android APK (v1.7.0)
+## Download Android APK (v1.8.0)
 
-- **One-tap direct download:** [Biosphere-Area-Audit-v1.7.0.apk](https://github.com/Debu130/biosphere-area-audit/raw/main/downloads/Biosphere-Area-Audit-v1.7.0.apk) (5.4 MB)
+- **One-tap direct download:** [Biosphere-Area-Audit-v1.8.0.apk](https://github.com/Debu130/biosphere-area-audit/raw/main/downloads/Biosphere-Area-Audit-v1.8.0.apk) (5.4 MB)
 - **Compatibility:** Android 6.0+ (`minSdk 23`, `targetSdk 35`)
 - **Permissions:** `INTERNET` only
-- **SHA-256:** `6374ebd9f4b6aca604d0218375ccac2d33407577c5f70a65c0f0fa7db9393965`
+- **SHA-256:** `c4d0059ace1a5f1c7ca39578dc6d33f3527b7d250c887325cf14f7880dc1900f`
 
 ### Installing on an Android Device
 1. Tap the `.apk` file after downloading.

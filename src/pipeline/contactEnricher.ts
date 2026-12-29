@@ -1,4 +1,5 @@
 import type { AuditLead, ContactSourceOrigin, ContactSourceRef } from '../types/audit';
+import { recordApiUsage } from '../utils/quotaTracker';
 import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
 import { computeDigitalSignals, normalizeEmail, normalizePhone, normalizeUrl } from './stageAC';
 
@@ -234,6 +235,7 @@ export async function enrichSingleLeadWithGeminiSearch(
   });
 
   if (!res.ok) {
+    recordApiUsage('AC', 'gemini', model, { status: res.status, ok: false });
     const errText = await res.text().catch(() => '');
     const err = new Error(`Gemini Search HTTP ${res.status}: ${errText.slice(0, 180)}`);
     (err as Error & { status?: number }).status = res.status;
@@ -247,7 +249,13 @@ export async function enrichSingleLeadWithGeminiSearch(
         groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
       };
     }>;
+    usageMetadata?: { totalTokenCount?: number };
   };
+  recordApiUsage('AC', 'gemini', model, {
+    status: res.status,
+    ok: true,
+    tokensUsed: data.usageMetadata?.totalTokenCount ?? 0,
+  });
 
   const candidate = data.candidates?.[0];
   const rawText = (candidate?.content?.parts ?? [])

@@ -1,7 +1,14 @@
-import { CheckCircle2, CopyCheck, Eye, EyeOff, Trash2, X } from 'lucide-react';
+import { Activity, CheckCircle2, CopyCheck, Eye, EyeOff, RotateCcw, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AppSettings, CoreStepId, LLMProvider, StepApiConfig } from '../types/audit';
+import {
+  formatTokenCount,
+  getStepQuotaSummary,
+  resetStepQuota,
+  setStepDailyLimit,
+} from '../utils/quotaTracker';
 import { CORE_STEPS, countConfiguredStepKeys, defaultModelForProvider } from '../utils/storage';
+import { useQuotaVersion } from '../utils/useQuotaVersion';
 
 interface SettingsModalProps {
   open: boolean;
@@ -57,6 +64,8 @@ function InnerSettingsModal({
 }: Omit<SettingsModalProps, 'open'>) {
   const [activeStep, setActiveStep] = useState<CoreStepId>(initialStep);
   const [showKey, setShowKey] = useState(false);
+  const quotaVersion = useQuotaVersion();
+  void quotaVersion;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -68,6 +77,7 @@ function InnerSettingsModal({
 
   const current = settings.stepConfigs[activeStep];
   const info = STEP_INFO[activeStep];
+  const quota = getStepQuotaSummary(activeStep, current);
   const keyCount = countConfiguredStepKeys(settings);
   const helperUrl =
     current.provider === 'gemini'
@@ -114,6 +124,7 @@ function InnerSettingsModal({
           {CORE_STEPS.map((stepId) => {
             const cfg = settings.stepConfigs[stepId];
             const configured = Boolean(cfg.apiKey.trim());
+            const tabQuota = getStepQuotaSummary(stepId, cfg);
             const meta = STEP_INFO[stepId];
             return (
               <button
@@ -130,6 +141,9 @@ function InnerSettingsModal({
               >
                 <span className="step-key-tab-code">{meta.code}</span>
                 <span className="step-key-tab-name">{meta.name}</span>
+                <span className={`step-tab-quota ${tabQuota.tone}`}>
+                  {tabQuota.usedPercent}%
+                </span>
                 <span
                   className={`step-key-status-dot ${configured ? 'ready' : 'missing'}`}
                   title={configured ? `${cfg.provider.toUpperCase()} ready` : 'Key missing'}
@@ -156,6 +170,81 @@ function InnerSettingsModal({
             </div>
             <p style={{ fontSize: '0.79rem', color: 'var(--ink-secondary)', marginTop: 4 }}>
               {info.recommendedNote}
+            </p>
+          </div>
+
+          {/* Per-Key Quota & Credit% Used Meter */}
+          <div className={`quota-card tone-${quota.tone}`} aria-label={`Step ${info.code} quota usage`}>
+            <div className="quota-card-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                <Activity size={14} />
+                <strong className="quota-title">
+                  {quota.usedPercent}% credit used today
+                </strong>
+                <span className={`quota-source-pill ${quota.source}`}>
+                  {quota.label}
+                </span>
+              </div>
+              <span className="quota-left-pill">
+                {quota.remainingPercent}% left
+              </span>
+            </div>
+
+            <div className="quota-bar-track" aria-hidden="true">
+              <div
+                className={`quota-bar-fill tone-${quota.tone}`}
+                style={{ width: `${Math.max(quota.requestsToday > 0 ? 3 : 0, quota.usedPercent)}%` }}
+              />
+            </div>
+
+            <div className="quota-stats-row">
+              <span className="mono">
+                {quota.source === 'groq_headers' && quota.headerRequestsLimit
+                  ? `${quota.headerRequestsRemaining}/${quota.headerRequestsLimit} req left`
+                  : `${quota.requestsToday} / ${quota.dailyLimit} req today`}
+              </span>
+              <span className="mono">{formatTokenCount(quota.tokensToday)} tokens</span>
+              {quota.errorsToday > 0 && (
+                <span className="quota-err-text mono">{quota.errorsToday} err</span>
+              )}
+              {quota.lastStatus && (
+                <span className="mono">HTTP {quota.lastStatus}</span>
+              )}
+            </div>
+
+            <div className="quota-controls-row">
+              <label htmlFor="daily-limit-select" className="quota-limit-label">
+                <span>Daily ref limit:</span>
+                <select
+                  id="daily-limit-select"
+                  className="quota-limit-select mono"
+                  value={quota.dailyLimit}
+                  onChange={(e) => setStepDailyLimit(activeStep, current, Number(e.target.value))}
+                >
+                  <option value={100}>100 / day</option>
+                  <option value={250}>250 / day</option>
+                  <option value={500}>500 / day</option>
+                  <option value={1000}>1,000 / day</option>
+                  <option value={1500}>1,500 / day</option>
+                  <option value={14400}>14,400 / day</option>
+                </select>
+              </label>
+
+              <button
+                id="btn-reset-quota"
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                onClick={() => resetStepQuota(activeStep, current)}
+              >
+                <RotateCcw size={12} />
+                <span>Reset</span>
+              </button>
+            </div>
+            <p className="quota-footnote">
+              {quota.source === 'groq_headers'
+                ? 'Synced directly from Groq live rate-limit headers on the last API call.'
+                : 'Free-tier APIs do not expose a live billing endpoint to browsers, so this tracks your real daily requests & tokens against the reference limit above (auto-resets daily).'}
             </p>
           </div>
 

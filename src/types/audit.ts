@@ -23,6 +23,39 @@ export interface StepApiConfig {
   model: string;
 }
 
+export interface StepQuotaRecord {
+  dateKey: string; // YYYY-MM-DD local calendar day
+  requestsToday: number;
+  errorsToday: number;
+  tokensToday: number;
+  dailyLimit: number;
+  lastUsedAt?: string;
+  lastStatus?: number;
+  // Live values parsed from Groq response headers when available
+  headerRequestsLimit?: number;
+  headerRequestsRemaining?: number;
+  headerTokensLimit?: number;
+  headerTokensRemaining?: number;
+}
+
+export interface StepQuotaSummary {
+  usedPercent: number;
+  remainingPercent: number;
+  source: 'groq_headers' | 'daily_estimate';
+  requestsToday: number;
+  dailyLimit: number;
+  tokensToday: number;
+  errorsToday: number;
+  lastStatus?: number;
+  lastUsedAt?: string;
+  headerRequestsRemaining?: number;
+  headerRequestsLimit?: number;
+  headerTokensRemaining?: number;
+  headerTokensLimit?: number;
+  tone: 'ok' | 'warn' | 'critical';
+  label: string;
+}
+
 export interface AppSettings {
   provider: LLMProvider;
   geminiApiKey: string;

@@ -1,4 +1,5 @@
 import { formatInr, TAXONOMY_BY_ID } from '../data/taxonomy';
+import { recordApiUsage } from '../utils/quotaTracker';
 import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
 import type { AuditLead, LLMProvider, SolutionBlueprint } from '../types/audit';
 
@@ -145,6 +146,7 @@ async function callGemini(
   });
 
   if (!res.ok) {
+    recordApiUsage('B', 'gemini', model, { status: res.status, ok: false });
     const errText = await res.text().catch(() => '');
     const err = new Error(`Gemini API HTTP ${res.status}: ${errText.slice(0, 200)}`);
     (err as Error & { status?: number }).status = res.status;
@@ -153,7 +155,13 @@ async function callGemini(
 
   const data = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: { totalTokenCount?: number };
   };
+  recordApiUsage('B', 'gemini', model, {
+    status: res.status,
+    ok: true,
+    tokensUsed: data.usageMetadata?.totalTokenCount ?? 0,
+  });
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error('Gemini API returned an empty candidate response.');
   return text;
@@ -187,6 +195,7 @@ async function callGroq(
   });
 
   if (!res.ok) {
+    recordApiUsage('B', 'groq', model, { status: res.status, ok: false, headers: res.headers });
     const errText = await res.text().catch(() => '');
     const err = new Error(`Groq API HTTP ${res.status}: ${errText.slice(0, 200)}`);
     (err as Error & { status?: number }).status = res.status;
@@ -195,7 +204,14 @@ async function callGroq(
 
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
+    usage?: { total_tokens?: number };
   };
+  recordApiUsage('B', 'groq', model, {
+    status: res.status,
+    ok: true,
+    tokensUsed: data.usage?.total_tokens ?? 0,
+    headers: res.headers,
+  });
   const text = data.choices?.[0]?.message?.content;
   if (!text) throw new Error('Groq API returned an empty completion.');
   return text;

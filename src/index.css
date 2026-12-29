@@ -2089,12 +2089,12 @@ button.hero-cap-item:hover {
    Biosphere Animated Intro Splash & Google Material 3 Expressive Motion
    ========================================================================== */
 
-/* ---- Intro Splash ---- */
+/* ---- Intro Splash (Flagship Animated Logo & Reveal) ---- */
 .intro-splash {
   position: fixed;
   inset: 0;
   z-index: 200;
-  background: radial-gradient(circle at 50% 42%, #0d1a2d 0%, #06090f 68%, #040608 100%);
+  background: radial-gradient(circle at 50% 42%, #0e1e36 0%, #070b14 62%, #04060a 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2102,14 +2102,33 @@ button.hero-cap-item:hover {
   cursor: pointer;
   opacity: 1;
   transform: scale(1);
-  transition: opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
 }
 
 .intro-splash.exiting {
   opacity: 0;
-  transform: scale(1.035);
+  transform: scale(1.04);
   pointer-events: none;
+}
+
+.intro-dot-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(168, 199, 250, 0.14) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.72) 0%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.72) 0%, transparent 72%);
+  pointer-events: none;
+  opacity: 0;
+  animation: introGridFade 0.9s ease-out 0.1s forwards;
+}
+
+@keyframes introGridFade {
+  to {
+    opacity: 1;
+  }
 }
 
 .intro-aurora {
@@ -2117,23 +2136,46 @@ button.hero-cap-item:hover {
   width: 560px;
   height: 560px;
   border-radius: 50%;
-  filter: blur(88px);
+  filter: blur(92px);
   opacity: 0.28;
   pointer-events: none;
+  will-change: transform;
 }
 
 .intro-aurora-1 {
-  background: radial-gradient(circle, #1a73e8 0%, transparent 70%);
-  top: -120px;
-  left: -80px;
+  background: radial-gradient(circle, #2563eb 0%, transparent 70%);
+  top: -150px;
+  left: -100px;
   animation: auroraDriftA 6s ease-in-out infinite alternate;
 }
 
 .intro-aurora-2 {
-  background: radial-gradient(circle, #0f9d58 0%, transparent 70%);
-  bottom: -140px;
+  background: radial-gradient(circle, #10b981 0%, transparent 70%);
+  bottom: -160px;
   right: -100px;
-  animation: auroraDriftB 6.5s ease-in-out infinite alternate;
+  animation: auroraDriftB 6.8s ease-in-out infinite alternate;
+}
+
+.intro-aurora-3 {
+  width: 340px;
+  height: 340px;
+  background: radial-gradient(circle, #60a5fa 0%, transparent 72%);
+  opacity: 0.18;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: introHaloPulse 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes introHaloPulse {
+  from {
+    transform: translate(-50%, -50%) scale(0.9);
+    opacity: 0.14;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.18);
+    opacity: 0.26;
+  }
 }
 
 @keyframes auroraDriftA {
@@ -2166,31 +2208,49 @@ button.hero-cap-item:hover {
 
 .intro-logo-wrap {
   position: relative;
-  width: 148px;
-  height: 148px;
+  width: 180px;
+  height: 180px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.intro-orbit-ring {
+.intro-radar-sweep {
   position: absolute;
+  inset: 14px;
   border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(96, 165, 250, 0.24) 0deg,
+    rgba(52, 211, 153, 0.12) 48deg,
+    transparent 92deg,
+    transparent 360deg
+  );
+  animation: orbitSpin 2.8s linear infinite, introFadeIn 0.8s ease-out both;
   pointer-events: none;
 }
 
-.intro-orbit-outer {
+.intro-orbit-svg {
+  position: absolute;
   inset: 0;
-  border: 1.5px solid rgba(168, 199, 250, 0.22);
-  border-top-color: rgba(168, 199, 250, 0.85);
-  border-right-color: rgba(129, 201, 149, 0.5);
-  animation: orbitSpin 2.4s linear infinite, introFadeIn 0.7s ease-out both;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.intro-orbit-inner {
-  inset: 14px;
-  border: 1px dashed rgba(255, 255, 255, 0.16);
-  animation: orbitSpinReverse 3.8s linear infinite, introFadeIn 0.8s ease-out both;
+.intro-orbit-outer-g {
+  transform-origin: 90px 90px;
+  animation: orbitSpin 2.6s linear infinite, introFadeIn 0.7s ease-out both;
+}
+
+.intro-orbit-inner-g {
+  transform-origin: 90px 90px;
+  animation: orbitSpinReverse 4.2s linear infinite, introFadeIn 0.85s ease-out both;
+}
+
+.intro-node-glow {
+  filter: drop-shadow(0 0 6px rgba(147, 197, 253, 0.95));
 }
 
 @keyframes orbitSpin {
@@ -2208,7 +2268,7 @@ button.hero-cap-item:hover {
 @keyframes introFadeIn {
   from {
     opacity: 0;
-    transform: scale(0.8);
+    transform: scale(0.84);
   }
   to {
     opacity: 1;
@@ -2216,20 +2276,55 @@ button.hero-cap-item:hover {
   }
 }
 
+.intro-logo-tile {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: 25px;
+  overflow: hidden;
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.58),
+    0 0 36px rgba(66, 133, 244, 0.28),
+    0 0 0 1px rgba(255, 255, 255, 0.14);
+  animation: introLogoPop 0.82s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 .intro-logo-img {
-  border-radius: 24px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1);
-  animation: introLogoPop 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.intro-logo-sheen {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.42) 48%,
+    transparent 74%
+  );
+  transform: translate3d(-140%, 0, 0);
+  animation: logoSheenSweep 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
+  pointer-events: none;
+}
+
+@keyframes logoSheenSweep {
+  to {
+    transform: translate3d(140%, 0, 0);
+  }
 }
 
 @keyframes introLogoPop {
   0% {
     opacity: 0;
-    transform: scale(0.62) rotate(-14deg);
+    transform: scale(0.56) rotate(-10deg);
   }
-  65% {
+  62% {
     opacity: 1;
-    transform: scale(1.04) rotate(2deg);
+    transform: scale(1.05) rotate(1.5deg);
   }
   100% {
     opacity: 1;
@@ -2241,23 +2336,26 @@ button.hero-cap-item:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  animation: introRise 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+  gap: 6px;
+  animation: introRise 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
 }
 
 .intro-wordmark {
   font-family: var(--font-display);
-  font-size: 2.35rem;
+  font-size: 2.55rem;
   font-weight: 700;
-  color: #ffffff;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   line-height: 1.05;
+  background: linear-gradient(120deg, #ffffff 0%, #dbeafe 48%, #a7f3d0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .intro-tagline {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 500;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   color: rgba(211, 227, 253, 0.78);
 }
@@ -2281,41 +2379,53 @@ button.hero-cap-item:hover {
 }
 
 .intro-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
-  color: #d3e3fd;
+  color: #e0ecff;
   background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
   opacity: 0;
-  transform: translate3d(0, 8px, 0);
-  animation: introChipSweep 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform: translate3d(0, 10px, 0) scale(0.94);
+  animation: introChipSweep 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.intro-step-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #60a5fa, #34d399);
 }
 
 @keyframes introChipSweep {
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .intro-bar-track {
-  width: 210px;
-  height: 3px;
+  width: 220px;
+  height: 3.5px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 .intro-bar-fill {
   height: 100%;
   width: 0%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #4285f4, #34a853, #a8c7fa);
-  animation: introProgress 1.95s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+  background: linear-gradient(90deg, #4285f4, #34d399, #93c5fd);
+  box-shadow: 0 0 12px rgba(96, 165, 250, 0.7);
+  animation: introProgress 2.05s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
 }
 
 @keyframes introProgress {
@@ -2329,20 +2439,21 @@ button.hero-cap-item:hover {
   bottom: max(28px, env(safe-area-inset-bottom));
   right: max(24px, env(safe-area-inset-right));
   z-index: 3;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.24);
   background: rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(8px);
-  color: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
   border-radius: 999px;
-  padding: 7px 16px;
+  padding: 7px 18px;
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: background 0.16s ease, transform 0.16s ease;
 }
 
 .intro-skip-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.18);
+  transform: translateY(-1px);
 }
 
 /* ---- Top Header Running Aurora Ribbon ---- */
@@ -2787,3 +2898,213 @@ button.hero-cap-item:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   Per-Key API Credit & Quota% Meters + Smoothness Polish (v1.8.0)
+   ========================================================================== */
+.step-tab-quota {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-alt);
+  color: var(--ink-secondary);
+}
+
+.step-tab-quota.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.step-tab-quota.critical {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.quota-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.quota-card.tone-warn {
+  border-color: #f59e0b;
+  background: #fffbeb;
+}
+
+.quota-card.tone-critical {
+  border-color: #ef4444;
+  background: #fef2f2;
+}
+
+.quota-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quota-title {
+  font-size: 0.85rem;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-source-pill {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(11, 87, 208, 0.1);
+  color: var(--brand);
+}
+
+.quota-source-pill.groq_headers {
+  background: rgba(20, 108, 46, 0.12);
+  color: var(--success-ink);
+}
+
+.quota-left-pill {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-bar-track,
+.quota-mini-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.quota-mini-track {
+  height: 4px;
+}
+
+.quota-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1a73e8 0%, #34a853 100%);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.quota-bar-fill.tone-warn {
+  background: linear-gradient(90deg, #f59e0b 0%, #ea580c 100%);
+}
+
+.quota-bar-fill.tone-critical {
+  background: linear-gradient(90deg, #ef4444 0%, #b91c1c 100%);
+}
+
+.quota-stats-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-err-text {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.quota-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quota-limit-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.quota-limit-select {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-primary);
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 0.73rem;
+}
+
+.quota-footnote {
+  font-size: 0.71rem;
+  line-height: 1.4;
+  color: var(--ink-muted);
+  margin: 0;
+}
+
+.quota-mini {
+  width: 100%;
+  margin-top: auto;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quota-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smoothness & polish refinements */
+.hero-cap-item,
+.history-card,
+.m3-step-card,
+.lead-card {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.hero-cap-item:hover,
+.history-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(11, 87, 208, 0.08);
+  border-color: rgba(11, 87, 208, 0.26);
+}
+
+.modal-backdrop {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.btn {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    opacity 0.16s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
