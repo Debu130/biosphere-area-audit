@@ -258,6 +258,18 @@ export interface PricingBand {
   tier: 'Starter' | 'Growth' | 'Pro';
 }
 
+export interface PdfExportRecord {
+  id: string;
+  sessionId: string;
+  areaQuery: string;
+  exportedAt: string;
+  totalLeads: number;
+  verifiedLeads: number;
+  setupPipelineInr: number;
+  monthlyRetainerInr: number;
+  isSampleData: boolean;
+}
+
 export interface TaxonomyCategory {
   id: number;
   name: string;

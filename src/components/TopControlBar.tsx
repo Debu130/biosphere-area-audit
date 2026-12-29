@@ -1,4 +1,5 @@
 import {
+  Home,
   KeyRound,
   Play,
   Printer,
@@ -118,6 +119,18 @@ export function TopControlBar({
         )}
 
         <div className="top-actions">
+          {showSearchInBar && (
+            <button
+              id="btn-go-home"
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onGoHome}
+              aria-label="Back to Homepage and history"
+            >
+              <Home size={14} />
+              <span>Home</span>
+            </button>
+          )}
           <button
             id="btn-open-settings"
             type="button"

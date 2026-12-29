@@ -1,18 +1,14 @@
 import {
   Code2,
   FileText,
-  KeyRound,
   Layers,
-  Play,
-  Search,
-  Sparkles,
   Terminal,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatedNumber } from './components/AnimatedNumber';
 import { ContactEditModal } from './components/ContactEditModal';
+import { HomeDashboard } from './components/HomeDashboard';
 import { IntroSplash } from './components/IntroSplash';
 import { JsonInspector } from './components/JsonInspector';
 import { LeadExplorer } from './components/LeadExplorer';
@@ -38,9 +34,9 @@ import type {
   AuditLead,
   AuditSession,
   CoreStepId,
+  PdfExportRecord,
   PipelineLogEntry,
   PipelineStageId,
-  ScanRadiusOption,
   StageState,
   StepApiConfig,
 } from './types/audit';
@@ -49,17 +45,23 @@ import {
   clearSavedSession,
   computeAuditStats,
   CORE_STEPS,
-  countConfiguredStepKeys,
   createEmptyStageStates,
+  deleteAuditFromHistory,
+  deletePdfRecord,
   exportLeadsCsv,
   exportSessionJson,
+  loadAuditHistory,
+  loadPdfHistory,
   loadSavedSession,
   loadSettings,
+  recordPdfExport,
   saveSession,
   saveSettings,
+  upsertAuditInHistory,
 } from './utils/storage';
 
 type ActiveTab = 'leads' | 'pdf' | 'logs' | 'json';
+type ActiveView = 'home' | 'workspace';
 
 function makeLogTime(): string {
   return new Date().toLocaleTimeString('en-IN', {
@@ -73,6 +75,9 @@ function makeLogTime(): string {
 export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [session, setSession] = useState<AuditSession | null>(() => loadSavedSession());
+  const [auditHistory, setAuditHistory] = useState<AuditSession[]>(() => loadAuditHistory());
+  const [pdfHistory, setPdfHistory] = useState<PdfExportRecord[]>(() => loadPdfHistory());
+  const [activeView, setActiveView] = useState<ActiveView>('home');
   const [areaQuery, setAreaQuery] = useState<string>(
     () => loadSavedSession()?.areaQuery || 'Canning, West Bengal'
   );
@@ -98,7 +103,6 @@ export function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const heroImportRef = useRef<HTMLInputElement>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -167,6 +171,7 @@ export function App() {
       if (!prev) return prev;
       const next = updater(prev);
       saveSession(next);
+      setAuditHistory(upsertAuditInHistory(next));
       return next;
     });
   }, []);
@@ -187,17 +192,17 @@ export function App() {
 
   const sessionArea = session?.areaQuery;
   useEffect(() => {
-    document.title = sessionArea
-      ? `${sessionArea} — Biosphere Area Audit`
-      : 'Biosphere — Area Audit & PDF Generator';
-  }, [sessionArea]);
+    document.title =
+      activeView === 'workspace' && sessionArea
+        ? `${sessionArea} — Biosphere Area Audit`
+        : 'Biosphere — Area Audit & PDF Generator';
+  }, [activeView, sessionArea]);
 
   const stepACConfig = settings.stepConfigs.AC;
   const stepBConfig = settings.stepConfigs.B;
   const stepBCKeyReady = Boolean(settings.stepConfigs.BC.apiKey.trim());
   const activeApiKey = stepBConfig.apiKey.trim();
   const activeModel = stepBConfig.model;
-  const configuredKeyCount = countConfiguredStepKeys(settings);
   const hasGeminiACKey =
     stepACConfig.provider === 'gemini' && Boolean(stepACConfig.apiKey.trim());
 
@@ -205,8 +210,10 @@ export function App() {
     const sample = createSampleCanningSession();
     setSession(sample);
     saveSession(sample);
+    setAuditHistory(upsertAuditInHistory(sample));
     setAreaQuery(sample.areaQuery);
     setActiveTab('leads');
+    setActiveView('workspace');
     setLogs([]);
     appendLog('SYS', 'info', 'Loaded Canning, West Bengal sample preview (all 20 categories).');
     appendLog('A', 'success', `Sample harvest: ${sample.stats.rawOsmCount} OSM elements.`);
@@ -226,7 +233,8 @@ export function App() {
     setSession(null);
     setLogs([]);
     setActiveTab('leads');
-    showToast('Cleared audit session');
+    setActiveView('home');
+    showToast('Returned to Homepage (saved history kept)');
   }, [showToast]);
 
   const handleRunFullScan = useCallback(async () => {
@@ -240,6 +248,7 @@ export function App() {
     abortRef.current = controller;
     setIsRunning(true);
     setActiveTab('leads');
+    setActiveView('workspace');
     setLogs([]);
 
     const now = new Date().toISOString();
@@ -264,6 +273,7 @@ export function App() {
 
     setSession(initialSession);
     saveSession(initialSession);
+    setAuditHistory(upsertAuditInHistory(initialSession));
 
     try {
       const stageAResult = await runStageA(
@@ -509,6 +519,8 @@ export function App() {
     };
     setSession(baseSession);
     saveSession(baseSession);
+    setAuditHistory(upsertAuditInHistory(baseSession));
+    setActiveView('workspace');
 
     try {
       const stageAResult = await runStageA(
@@ -886,6 +898,7 @@ export function App() {
   const handlePrintPdf = useCallback(() => {
     if (!session || session.leads.length === 0) return;
     const jobName = `Biosphere-Audit-${session.areaQuery.replace(/[^a-zA-Z0-9]+/g, '-')}`;
+    setPdfHistory(recordPdfExport(session));
     appendLog('PDF', 'info', 'Opening Print / Save as PDF dialog (ISO A4)...');
     void printMasterPdf(jobName);
   }, [session, appendLog]);
@@ -900,8 +913,10 @@ export function App() {
         }
         setSession(parsed);
         saveSession(parsed);
+        setAuditHistory(upsertAuditInHistory(parsed));
         setAreaQuery(parsed.areaQuery);
         setActiveTab('leads');
+        setActiveView('workspace');
         appendLog('SYS', 'success', `Restored "${parsed.areaQuery}" (${parsed.leads.length} leads).`);
         showToast(`Restored ${parsed.leads.length} leads`);
       } catch (err) {
@@ -911,7 +926,45 @@ export function App() {
     [appendLog, showToast]
   );
 
-  const hasSession = Boolean(session);
+  const handleOpenAudit = useCallback(
+    (target: AuditSession, tab: 'leads' | 'pdf' = 'leads') => {
+      setSession(target);
+      saveSession(target);
+      setAreaQuery(target.areaQuery);
+      setActiveTab(tab);
+      setActiveView('workspace');
+      setLogs([]);
+      appendLog(
+        'SYS',
+        'info',
+        `Opened saved audit "${target.areaQuery}" (${target.leads.length} leads).`
+      );
+      showToast(`Opened ${target.areaQuery}`);
+    },
+    [appendLog, showToast]
+  );
+
+  const handleDeleteAudit = useCallback(
+    (sessionId: string) => {
+      const next = deleteAuditFromHistory(sessionId);
+      setAuditHistory(next);
+      if (session?.id === sessionId) {
+        clearSavedSession();
+        setSession(null);
+      }
+      showToast('Deleted saved audit');
+    },
+    [session, showToast]
+  );
+
+  const handleDeletePdfRecord = useCallback(
+    (recordId: string) => {
+      setPdfHistory(deletePdfRecord(recordId));
+      showToast('Removed PDF record');
+    },
+    [showToast]
+  );
+
   const hasLeads = Boolean(session && session.leads.length > 0);
   const stageStates = session?.stageStates ?? createEmptyStageStates();
   const stats = session?.stats ?? computeAuditStats([], 0, 0, 0);
@@ -931,144 +984,34 @@ export function App() {
         settings={settings}
         onUpdateSettings={updateSettings}
         isRunning={isRunning || isEnrichingContacts}
-        hasLeads={hasLeads}
-        showSearchInBar={hasSession}
+        hasLeads={activeView === 'workspace' && hasLeads}
+        showSearchInBar={activeView === 'workspace'}
         onRunFullScan={handleRunFullScan}
         onStopScan={handleStopScan}
         onPrintPdf={handlePrintPdf}
         onOpenSettings={() => openStepSettings('A')}
-        onGoHome={() => setActiveTab('leads')}
+        onGoHome={() => setActiveView('home')}
       />
 
       <main className="main-container">
-        {!hasSession ? (
-          /* Clean Google Material 3 Home Screen */
-          <section className="hero-empty no-print">
-            <img
-              src="./biosphere-logo.png"
-              alt="Biosphere"
-              width={52}
-              height={52}
-              style={{ borderRadius: 15, display: 'block', boxShadow: '0 4px 16px rgba(11, 87, 208, 0.12)' }}
-            />
-            <h1 className="hero-title">Audit any local market</h1>
-            <p className="hero-sub">
-              4 independent AI steps — <strong>A</strong>, <strong>A-C</strong>, <strong>B</strong>,
-              and <strong>B-C</strong> — each with its own API key, plus a clean A4 Master PDF.
-            </p>
-
-            <form
-              className="hero-search-pill"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleRunFullScan();
-              }}
-            >
-              <span className="search-lead-icon" aria-hidden="true">
-                <Search size={18} />
-              </span>
-              <input
-                id="area-input"
-                type="text"
-                className="top-area-input"
-                style={{ fontSize: '0.98rem' }}
-                placeholder="Enter town or city (e.g., Canning, West Bengal)"
-                value={areaQuery}
-                onChange={(e) => setAreaQuery(e.target.value)}
-                autoComplete="off"
-                aria-label="Target Town, City, or Area"
-              />
-              <select
-                id="radius-select"
-                className="radius-chip-select"
-                value={settings.radiusKm}
-                onChange={(e) => updateSettings({ radiusKm: e.target.value as ScanRadiusOption })}
-                aria-label="Scan Radius"
-              >
-                <option value="1.5">1.5 km</option>
-                <option value="3">3 km</option>
-                <option value="5">5 km</option>
-                <option value="full">Full area</option>
-              </select>
-              <button id="btn-run-full-scan" type="submit" className="btn btn-primary">
-                <Play size={14} fill="currentColor" />
-                <span>Run all</span>
-              </button>
-            </form>
-
-            <div className="hero-quick-links">
-              <button
-                id="btn-load-sample"
-                type="button"
-                className="btn btn-tonal-primary btn-sm"
-                onClick={handleLoadSample}
-              >
-                <Sparkles size={14} />
-                <span>Try Canning sample</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => openStepSettings('A')}
-              >
-                <KeyRound size={14} />
-                <span>Configure 4 API keys ({configuredKeyCount}/4)</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => heroImportRef.current?.click()}
-              >
-                <Upload size={14} />
-                <span>Restore JSON</span>
-              </button>
-              <input
-                ref={heroImportRef}
-                type="file"
-                accept="application/json,.json"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleImportJson(f);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-
-            <div className="hero-caps hero-caps-4">
-              {(
-                [
-                  ['A', 'Scout', 'Geocode & harvest 5 sequential Overpass batches across 20 SMB categories.'],
-                  ['AC', 'Audit', 'Clean noise, dedup, classify, detect franchises & auto-find real contacts.'],
-                  ['B', 'Architect', 'Design Website / WhatsApp AI solutions & INR quotes in batches of 5.'],
-                  ['BC', 'Verify', 'Check exaggerated claims, INR bands, ownership & connect links for PDF.'],
-                ] as Array<[CoreStepId, string, string]>
-              ).map(([id, title, desc]) => {
-                const cfg = settings.stepConfigs[id];
-                const hasKey = Boolean(cfg.apiKey.trim());
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className="hero-cap-item"
-                    onClick={() => openStepSettings(id)}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
-                      <span className="hero-cap-step">
-                        Step {id === 'AC' ? 'A-C' : id === 'BC' ? 'B-C' : id}
-                      </span>
-                      <span className={`m3-key-chip ${hasKey ? 'ready' : 'missing'}`}>
-                        <KeyRound size={10} />
-                        <span>{hasKey ? (cfg.provider === 'gemini' ? 'Gemini' : 'Groq') : 'Set key'}</span>
-                      </span>
-                    </div>
-                    <span className="hero-cap-title">{title}</span>
-                    <span className="hero-cap-desc">{desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+        {activeView === 'home' ? (
+          <HomeDashboard
+            areaQuery={areaQuery}
+            onAreaQueryChange={setAreaQuery}
+            settings={settings}
+            onUpdateSettings={updateSettings}
+            auditHistory={auditHistory}
+            pdfHistory={pdfHistory}
+            onRunFullScan={() => void handleRunFullScan()}
+            onLoadSample={handleLoadSample}
+            onOpenStepKey={openStepSettings}
+            onImportJson={(f) => void handleImportJson(f)}
+            onOpenAudit={handleOpenAudit}
+            onExportAuditJson={(s) => void exportSessionJson(s)}
+            onExportAuditCsv={(s) => void exportLeadsCsv(s)}
+            onDeleteAudit={handleDeleteAudit}
+            onDeletePdfRecord={handleDeletePdfRecord}
+          />
         ) : (
           <>
             {session?.isSampleData && (

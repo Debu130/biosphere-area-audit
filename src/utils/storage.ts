@@ -4,6 +4,7 @@ import type {
   AuditSession,
   AuditStats,
   CoreStepId,
+  PdfExportRecord,
   StepApiConfig,
 } from '../types/audit';
 import { exportFileCrossPlatform } from './nativeBridge';
@@ -11,6 +12,10 @@ import { exportFileCrossPlatform } from './nativeBridge';
 const SETTINGS_KEY = 'biosphere_audit_settings_v2';
 const LEGACY_SETTINGS_KEY = 'biosphere_audit_settings_v1';
 const SESSION_KEY = 'biosphere_audit_session_v1';
+const HISTORY_KEY = 'biosphere_audit_history_v1';
+const PDF_HISTORY_KEY = 'biosphere_pdf_history_v1';
+const MAX_SAVED_AUDITS = 15;
+const MAX_PDF_RECORDS = 30;
 
 export const CORE_STEPS: CoreStepId[] = ['A', 'AC', 'B', 'BC'];
 
@@ -166,6 +171,109 @@ export function clearSavedSession(): void {
   } catch {
     // Ignore
   }
+}
+
+function compactSessionForHistory(session: AuditSession): AuditSession {
+  return {
+    ...session,
+    // Keep up to 120 raw elements per saved audit so multiple town scans fit cleanly in localStorage
+    rawElements: session.rawElements.slice(0, 120),
+  };
+}
+
+export function loadAuditHistory(): AuditSession[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AuditSession[];
+      if (Array.isArray(parsed)) {
+        return parsed.filter((s) => s && s.id && Array.isArray(s.leads));
+      }
+    }
+    // Migrate legacy single saved session into history automatically so no user data is lost
+    const legacy = loadSavedSession();
+    if (legacy) {
+      const migrated = [compactSessionForHistory(legacy)];
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+function persistAuditHistory(list: AuditSession[]): void {
+  const capped = list.slice(0, MAX_SAVED_AUDITS).map(compactSessionForHistory);
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(capped));
+  } catch {
+    // Fallback: strip rawElements to stay within localStorage ~5MB quota
+    try {
+      const lean = capped.map((s) => ({ ...s, rawElements: [] }));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(lean));
+    } catch {
+      // Ignore storage full errors
+    }
+  }
+}
+
+export function upsertAuditInHistory(session: AuditSession): AuditSession[] {
+  const current = loadAuditHistory();
+  const filtered = current.filter((item) => item.id !== session.id);
+  const next = [compactSessionForHistory(session), ...filtered].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+  persistAuditHistory(next);
+  return next.slice(0, MAX_SAVED_AUDITS);
+}
+
+export function deleteAuditFromHistory(sessionId: string): AuditSession[] {
+  const next = loadAuditHistory().filter((item) => item.id !== sessionId);
+  persistAuditHistory(next);
+  return next;
+}
+
+export function loadPdfHistory(): PdfExportRecord[] {
+  try {
+    const raw = localStorage.getItem(PDF_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PdfExportRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordPdfExport(session: AuditSession): PdfExportRecord[] {
+  const record: PdfExportRecord = {
+    id: `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    sessionId: session.id,
+    areaQuery: session.areaQuery,
+    exportedAt: new Date().toISOString(),
+    totalLeads: session.stats.approvedACCount,
+    verifiedLeads: session.stats.approvedBCCount,
+    setupPipelineInr: session.stats.totalSetupPipelineInr,
+    monthlyRetainerInr: session.stats.totalMonthlyRetainerInr,
+    isSampleData: session.isSampleData,
+  };
+  const next = [record, ...loadPdfHistory()].slice(0, MAX_PDF_RECORDS);
+  try {
+    localStorage.setItem(PDF_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}
+
+export function deletePdfRecord(recordId: string): PdfExportRecord[] {
+  const next = loadPdfHistory().filter((r) => r.id !== recordId);
+  try {
+    localStorage.setItem(PDF_HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore
+  }
+  return next;
 }
 
 export function computeAuditStats(
