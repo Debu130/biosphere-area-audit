@@ -220,6 +220,18 @@ export function buildLookupLinks(
   return links;
 }
 
+export function hasRemoteContactInfo(
+  lead: Pick<AuditLead, 'phone' | 'email' | 'website' | 'socials'>
+): boolean {
+  const hasPhone = Boolean(lead.phone?.trim());
+  const hasEmail = Boolean(lead.email?.trim());
+  const hasWa = Boolean(lead.socials?.whatsapp?.trim());
+  const hasIg = Boolean(lead.socials?.instagram?.trim());
+  const hasFb = Boolean(lead.socials?.facebook?.trim());
+  const hasWeb = Boolean(lead.website?.trim());
+  return hasPhone || hasEmail || hasWa || hasIg || hasFb || hasWeb;
+}
+
 export function buildConnectPlan(
   lead: Pick<
     AuditLead,
@@ -237,7 +249,8 @@ export function buildConnectPlan(
   >,
   ownership: OwnershipInfo,
   pitchHook?: string,
-  customHowToConnect?: string
+  customHowToConnect?: string,
+  remoteOnly = false
 ): ConnectPlan {
   const channels: ConnectChannel[] = [];
   const lookupLinks = buildLookupLinks(lead);
@@ -316,18 +329,20 @@ export function buildConnectPlan(
       label: 'Website',
       value: lead.website.replace(/^https?:\/\//, ''),
       href: lead.website,
-      primary: false,
+      primary: channels.length === 0,
     });
   }
 
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`;
-  channels.push({
-    type: 'walk_in',
-    label: 'Walk-in / Directions',
-    value: `${lead.lat.toFixed(4)}, ${lead.lon.toFixed(4)}`,
-    href: mapsUrl,
-    primary: channels.length === 0,
-  });
+  if (!remoteOnly) {
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`;
+    channels.push({
+      type: 'walk_in',
+      label: 'Walk-in / Directions',
+      value: `${lead.lat.toFixed(4)}, ${lead.lon.toFixed(4)}`,
+      href: mapsUrl,
+      primary: channels.length === 0,
+    });
+  }
 
   const bestChannel = lead.socials.whatsapp
     ? 'WhatsApp Direct'
@@ -341,24 +356,30 @@ export function buildConnectPlan(
             ? 'Instagram DM'
             : lead.socials.facebook
               ? 'Facebook Message'
-              : 'Find Online / Walk-In Visit';
+              : lead.website
+                ? 'Website Contact Page'
+                : 'Find Online / Walk-In Visit';
 
-  const hasDirectRemoteContact = Boolean(
-    lead.phone || lead.email || lead.socials.whatsapp || lead.socials.instagram || lead.socials.facebook
-  );
+  const hasDirectRemoteContact = hasRemoteContactInfo(lead);
 
   let defaultHowToConnect: string;
   if (lead.socials.whatsapp || waDigits) {
     defaultHowToConnect =
       ownership.type === 'franchise_chain'
-        ? `Send a polite WhatsApp note or call asking for the store owner/manager first, confirm local marketing authority, then share the 1-page PDF summary.`
-        : `Start with a brief WhatsApp intro message referencing ${lead.name} (follow up with a short 2-minute call if unread after 24h) and share the printed/PDF audit.`;
+        ? `Send a polite WhatsApp note or call asking for the store owner/manager first, confirm local marketing authority, then share the 1-page PDF summary remotely.`
+        : `Start with a brief WhatsApp intro message referencing ${lead.name} (follow up with a short 2-minute call if unread after 24h) and share the PDF audit remotely.`;
   } else if (lead.phone) {
     defaultHowToConnect = `Call ${lead.phone} during off-peak hours and ask if you can send the 1-page Biosphere audit to the owner's WhatsApp number.`;
   } else if (lead.email) {
-    defaultHowToConnect = `Send a concise email to ${lead.email} with the 1-page audit attached, and pair it with a quick map-pin visit if local.`;
+    defaultHowToConnect = remoteOnly
+      ? `Send a concise email to ${lead.email} with the 1-page PDF audit attached and offer a quick 10-minute WhatsApp/phone walkthrough.`
+      : `Send a concise email to ${lead.email} with the 1-page audit attached, and pair it with a quick map-pin visit if local.`;
   } else if (lead.socials.instagram || lead.socials.facebook) {
-    defaultHowToConnect = `No phone or email is listed on OSM — send a short DM on ${lead.socials.instagram ? 'Instagram' : 'Facebook'} asking for the owner's WhatsApp number, or drop by in person.`;
+    defaultHowToConnect = remoteOnly
+      ? `Send a short direct message on ${lead.socials.instagram ? 'Instagram' : 'Facebook'} referencing ${lead.name} and ask for the owner's WhatsApp number or email to share the 1-page audit.`
+      : `No phone or email is listed on OSM — send a short DM on ${lead.socials.instagram ? 'Instagram' : 'Facebook'} asking for the owner's WhatsApp number, or drop by in person.`;
+  } else if (lead.website) {
+    defaultHowToConnect = `Reach out through the contact form or phone/email listed on ${lead.website.replace(/^https?:\/\//, '')} and offer to send the 1-page Biosphere audit.`;
   } else {
     defaultHowToConnect = `No phone/email is entered on OpenStreetMap for this shop. Tap "Find Contact" (Gemini Search) or "Find on Google / Maps / Justdial" below to grab the real public number, save it via Edit Contact, or visit the map pin during off-peak hours.`;
   }

@@ -2208,16 +2208,37 @@ button.hero-cap-item:hover {
 
 .intro-logo-wrap {
   position: relative;
-  width: 180px;
-  height: 180px;
+  width: 204px;
+  height: 204px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
+.intro-pulse-ring {
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(147, 197, 253, 0.36);
+  opacity: 0;
+  animation: introPulseWave 2.1s cubic-bezier(0.22, 1, 0.36, 1) 0.3s infinite;
+  pointer-events: none;
+}
+
+@keyframes introPulseWave {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.72);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.26);
+  }
+}
+
 .intro-radar-sweep {
   position: absolute;
-  inset: 14px;
+  inset: 16px;
   border-radius: 50%;
   background: conic-gradient(
     from 0deg,
@@ -2240,12 +2261,12 @@ button.hero-cap-item:hover {
 }
 
 .intro-orbit-outer-g {
-  transform-origin: 90px 90px;
+  transform-origin: 100px 100px;
   animation: orbitSpin 2.6s linear infinite, introFadeIn 0.7s ease-out both;
 }
 
 .intro-orbit-inner-g {
-  transform-origin: 90px 90px;
+  transform-origin: 100px 100px;
   animation: orbitSpinReverse 4.2s linear infinite, introFadeIn 0.85s ease-out both;
 }
 
@@ -2278,13 +2299,13 @@ button.hero-cap-item:hover {
 
 .intro-logo-tile {
   position: relative;
-  width: 92px;
-  height: 92px;
-  border-radius: 25px;
+  width: 102px;
+  height: 102px;
+  border-radius: 27px;
   overflow: hidden;
   box-shadow:
-    0 22px 54px rgba(0, 0, 0, 0.58),
-    0 0 36px rgba(66, 133, 244, 0.28),
+    0 24px 60px rgba(0, 0, 0, 0.62),
+    0 0 42px rgba(66, 133, 244, 0.3),
     0 0 0 1px rgba(255, 255, 255, 0.14);
   animation: introLogoPop 0.82s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
@@ -3107,4 +3128,115 @@ button.hero-cap-item:hover {
 .btn:active:not(:disabled) {
   transform: scale(0.97);
 }
+
+/* ==========================================================================
+   Can Walk / Visit Local Shops Switch (v1.9.0)
+   ========================================================================== */
+.visit-toggle-bar {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.visit-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  min-width: 0;
+}
+
+.visit-toggle-text strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.visit-toggle-text span {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.visit-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.visit-seg-compact {
+  padding: 2px 3px 2px 9px;
+}
+
+.visit-seg-label {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+.visit-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.visit-seg-compact .visit-seg-btn {
+  padding: 4px 10px;
+  font-size: 0.72rem;
+}
+
+.visit-seg-btn.active {
+  background: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(11, 87, 208, 0.28);
+}
+
+.visit-seg-btn.active.remote {
+  background: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 118, 110, 0.28);
+}
+
+.visit-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .visit-toggle-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .visit-seg {
+    justify-content: center;
+  }
+
+  .visit-seg-btn {
+    flex: 1;
+    text-align: center;
+  }
+}
+
 

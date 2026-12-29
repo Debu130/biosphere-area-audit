@@ -1,5 +1,5 @@
 import { formatInr, TAXONOMY_BY_ID } from '../data/taxonomy';
-import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
+import { buildConnectPlan, detectOwnership, hasRemoteContactInfo } from './ownershipAndConnect';
 import type { AuditLead, ComplianceReport } from '../types/audit';
 
 const HYPE_REPLACEMENTS: Array<{ regex: RegExp; replacement: string; label: string }> = [
@@ -39,10 +39,22 @@ function sanitizeText(
   return { cleaned, replacements };
 }
 
+const WALK_IN_PATTERNS: Array<{ regex: RegExp; replacement: string; label: string }> = [
+  { regex: /\b(?:or\s+)?drop\s+by\s+in\s+person\b/gi, replacement: 'and follow up remotely', label: 'in-person drop-by' },
+  { regex: /\b(?:and\s+)?pair\s+it\s+with\s+a\s+quick\s+map-pin\s+visit(?:\s+if\s+local)?\b/gi, replacement: 'and offer a quick 10-minute phone/WhatsApp walkthrough', label: 'map-pin visit' },
+  { regex: /\b(?:or\s+)?visit\s+the\s+map\s+pin(?:\s+during\s+off-peak\s+hours)?\b/gi, replacement: 'via their listed contact channel', label: 'map-pin visit' },
+  { regex: /\bwalk[- ]in(?:\s+visit)?\b/gi, replacement: 'remote outreach', label: 'walk-in suggestion' },
+];
+
+export interface StageBCOptions {
+  canVisitShop?: boolean;
+}
+
 export interface StageBCSummary {
   leads: AuditLead[];
   approvedCount: number;
   flaggedCount: number;
+  removedNoContactCount: number;
   totalClaimsSanitized: number;
   totalPricesAdjusted: number;
   franchisesCount: number;
@@ -52,10 +64,37 @@ export interface StageBCSummary {
 
 export function runStageBC(
   inputLeads: AuditLead[],
-  onLog?: (level: 'info' | 'success' | 'warn', message: string) => void
+  onLog?: (level: 'info' | 'success' | 'warn', message: string) => void,
+  options: StageBCOptions = {}
 ): StageBCSummary {
-  const architected = inputLeads.filter((l) => Boolean(l.solution)).length;
-  onLog?.('info', `Stage B-C Compliance Checker started on ${architected} architected leads (claims, INR, franchise & contact check).`);
+  const canVisitShop = options.canVisitShop !== false;
+  const remoteOnly = !canVisitShop;
+
+  // In remote-only mode, strictly remove every shop that has NO reachable contact info
+  let workingLeads = inputLeads;
+  let removedNoContactCount = 0;
+
+  if (remoteOnly) {
+    const kept: AuditLead[] = [];
+    for (const lead of inputLeads) {
+      if (hasRemoteContactInfo(lead)) {
+        kept.push(lead);
+      } else {
+        removedNoContactCount++;
+      }
+    }
+    workingLeads = kept;
+    onLog?.(
+      removedNoContactCount > 0 ? 'warn' : 'info',
+      `Stage B-C Remote-Only Mode: removed ${removedNoContactCount} shop(s) with no phone/WhatsApp/email/social/website. Refining ${workingLeads.length} reachable shop(s).`
+    );
+  }
+
+  const architected = workingLeads.filter((l) => Boolean(l.solution)).length;
+  onLog?.(
+    'info',
+    `Stage B-C Compliance Checker started on ${architected} architected leads (claims, INR, franchise & ${remoteOnly ? 'remote-only ' : ''}contact check).`
+  );
 
   let approvedCount = 0;
   let flaggedCount = 0;
@@ -65,7 +104,7 @@ export function runStageBC(
   let directContactCount = 0;
   let walkInOnlyCount = 0;
 
-  const checkedLeads = inputLeads.map((lead) => {
+  const checkedLeads = workingLeads.map((lead) => {
     if (!lead.solution) return lead;
 
     const cat = TAXONOMY_BY_ID[lead.categoryId];
@@ -138,11 +177,23 @@ export function runStageBC(
       fixesApplied.push('Removed unverified email address from outreach instructions');
     }
 
+    // In remote-only mode, strip walk-in wording so outreach stays 100% remote
+    if (remoteOnly && verifiedHowToConnect) {
+      for (const rule of WALK_IN_PATTERNS) {
+        if (rule.regex.test(verifiedHowToConnect)) {
+          verifiedHowToConnect = verifiedHowToConnect.replace(rule.regex, rule.replacement);
+          fixesApplied.push(`Refined for remote-only outreach (removed ${rule.label})`);
+        }
+      }
+      verifiedHowToConnect = verifiedHowToConnect.trim();
+    }
+
     const connectPlan = buildConnectPlan(
       lead,
       ownership,
       hookClean.cleaned,
-      verifiedHowToConnect || undefined
+      verifiedHowToConnect || undefined,
+      remoteOnly
     );
 
     if (connectPlan.hasDirectRemoteContact) directContactCount++;
@@ -181,10 +232,15 @@ export function runStageBC(
       cleanDeliverables.length >= 1 &&
       revClean.cleaned.length >= 15 &&
       cleanSteps.length >= 2 &&
-      connectPlan.channels.length >= 1;
+      connectPlan.channels.length >= 1 &&
+      (!remoteOnly || connectPlan.hasDirectRemoteContact);
 
     if (claimsSanitized === 0 && !pricingAdjusted && hasCoreFields) {
-      notes.unshift('Claims clean · INR verified · Contact & connect plan verified.');
+      notes.unshift(
+        remoteOnly
+          ? 'Remote-only verified · Claims clean · INR verified · Direct contact confirmed.'
+          : 'Claims clean · INR verified · Contact & connect plan verified.'
+      );
     } else {
       if (claimsSanitized > 0) notes.unshift(`Sanitized ${claimsSanitized} overstated phrasing item(s).`);
       if (pricingAdjusted) notes.unshift('Adjusted INR estimate to realistic SMB tier band.');
@@ -242,13 +298,16 @@ export function runStageBC(
 
   onLog?.(
     'success',
-    `Stage B-C complete: ${approvedCount} B_C_APPROVED · ${franchisesCount} franchise/chain · ${directContactCount} direct contact / ${walkInOnlyCount} walk-in only · ${totalClaimsSanitized} claims softened.`
+    remoteOnly
+      ? `Stage B-C complete (Remote-Only): ${approvedCount} reachable leads approved · ${removedNoContactCount} removed (no contact info) · ${franchisesCount} franchise/chain.`
+      : `Stage B-C complete: ${approvedCount} B_C_APPROVED · ${franchisesCount} franchise/chain · ${directContactCount} direct contact / ${walkInOnlyCount} walk-in only · ${totalClaimsSanitized} claims softened.`
   );
 
   return {
     leads: checkedLeads,
     approvedCount,
     flaggedCount,
+    removedNoContactCount,
     totalClaimsSanitized,
     totalPricesAdjusted,
     franchisesCount,

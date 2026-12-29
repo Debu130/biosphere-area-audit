@@ -65,6 +65,7 @@ export interface AppSettings {
   stepConfigs: Record<CoreStepId, StepApiConfig>;
   radiusKm: ScanRadiusOption;
   maxShopsForLlm: number;
+  canVisitShop: boolean;
 }
 
 export interface BoundingBox {

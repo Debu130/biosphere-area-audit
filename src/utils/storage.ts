@@ -41,6 +41,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   stepConfigs: createDefaultStepConfigs(),
   radiusKm: '3',
   maxShopsForLlm: 50,
+  canVisitShop: true,
 };
 
 function mergeStepConfigs(

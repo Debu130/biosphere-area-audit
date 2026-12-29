@@ -392,6 +392,7 @@ export function App() {
           areaName: trimmedArea,
           maxShops: settings.maxShopsForLlm,
           offlineMode: false,
+          canVisitShop: settings.canVisitShop,
           onLog: (lvl, msg) => appendLog('B', lvl, msg),
           onProgress: (progress, detail) =>
             setStageState('B', { status: 'running', progress, detail }),
@@ -419,8 +420,16 @@ export function App() {
         completedAt: new Date().toISOString(),
       });
 
-      setStageState('BC', { status: 'running', progress: 40, detail: 'Checking claims & INR...' });
-      const bcResult = runStageBC(currentLeads, (lvl, msg) => appendLog('BC', lvl, msg));
+      setStageState('BC', {
+        status: 'running',
+        progress: 40,
+        detail: settings.canVisitShop ? 'Checking claims & INR...' : 'Refining remote-only leads...',
+      });
+      const bcResult = runStageBC(
+        currentLeads,
+        (lvl, msg) => appendLog('BC', lvl, msg),
+        { canVisitShop: settings.canVisitShop }
+      );
 
       commitSession((prev) => ({
         ...prev,
@@ -439,7 +448,10 @@ export function App() {
           BC: {
             status: 'completed',
             progress: 100,
-            detail: `${bcResult.approvedCount} verified · ${bcResult.totalClaimsSanitized} softened`,
+            detail:
+              bcResult.removedNoContactCount > 0
+                ? `${bcResult.approvedCount} verified · ${bcResult.removedNoContactCount} removed`
+                : `${bcResult.approvedCount} verified · ${bcResult.totalClaimsSanitized} softened`,
             completedAt: new Date().toISOString(),
           },
           PDF: {
@@ -452,7 +464,11 @@ export function App() {
       }));
 
       appendLog('PDF', 'success', 'Master A4 PDF ready. Tap "Save PDF" anytime.');
-      showToast(`${bcResult.approvedCount} leads verified & ready for PDF`);
+      showToast(
+        bcResult.removedNoContactCount > 0
+          ? `${bcResult.approvedCount} remote leads verified · ${bcResult.removedNoContactCount} removed`
+          : `${bcResult.approvedCount} leads verified & ready for PDF`
+      );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         appendLog('SYS', 'warn', 'Scan stopped. Completed progress remains saved.');
@@ -645,6 +661,7 @@ export function App() {
             maxShops: settings.maxShopsForLlm,
             offlineMode,
             forceRerun,
+            canVisitShop: settings.canVisitShop,
             onLog: (lvl, msg) => appendLog('B', lvl, msg),
             onProgress: (progress, detail) =>
               setStageState('B', { status: 'running', progress, detail }),
@@ -689,7 +706,11 @@ export function App() {
           },
         }));
 
-        showToast(`Stage B complete: ${updatedLeads.filter((l) => l.solution).length} blueprints ready`);
+        showToast(
+          settings.canVisitShop
+            ? `Stage B complete: ${updatedLeads.filter((l) => l.solution).length} blueprints ready`
+            : `Stage B remote-only: ${updatedLeads.filter((l) => l.solution).length} reachable blueprints ready`
+        );
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Stage B error';
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -714,8 +735,18 @@ export function App() {
       showToast('Run Stage B first to generate solutions.');
       return;
     }
-    setStageState('BC', { status: 'running', progress: 40, detail: 'Verifying claims, INR & connect...' });
-    const bcResult = runStageBC(session.leads, (lvl, msg) => appendLog('BC', lvl, msg));
+    setStageState('BC', {
+      status: 'running',
+      progress: 40,
+      detail: settings.canVisitShop
+        ? 'Verifying claims, INR & connect...'
+        : 'Removing non-contact shops & refining...',
+    });
+    const bcResult = runStageBC(
+      session.leads,
+      (lvl, msg) => appendLog('BC', lvl, msg),
+      { canVisitShop: settings.canVisitShop }
+    );
     if (stepBCKeyReady) {
       appendLog(
         'BC',
@@ -740,7 +771,10 @@ export function App() {
         BC: {
           status: 'completed',
           progress: 100,
-          detail: `${bcResult.approvedCount} verified · ${bcResult.franchisesCount} franchise`,
+          detail:
+            bcResult.removedNoContactCount > 0
+              ? `${bcResult.approvedCount} verified · ${bcResult.removedNoContactCount} removed`
+              : `${bcResult.approvedCount} verified · ${bcResult.franchisesCount} franchise`,
           completedAt: now,
         },
         PDF: {
@@ -751,8 +785,12 @@ export function App() {
         },
       },
     }));
-    showToast(`Stage B-C complete: ${bcResult.approvedCount} verified (${bcResult.directContactCount} direct contact)`);
-  }, [session, stepBCKeyReady, settings.stepConfigs.BC.provider, settings.stepConfigs.BC.model, appendLog, commitSession, setStageState, showToast]);
+    showToast(
+      bcResult.removedNoContactCount > 0
+        ? `Remote B-C: ${bcResult.approvedCount} kept · ${bcResult.removedNoContactCount} removed (no contact)`
+        : `Stage B-C complete: ${bcResult.approvedCount} verified (${bcResult.directContactCount} direct contact)`
+    );
+  }, [session, stepBCKeyReady, settings.canVisitShop, settings.stepConfigs.BC.provider, settings.stepConfigs.BC.model, appendLog, commitSession, setStageState, showToast]);
 
   const handleStopScan = useCallback(() => {
     abortRef.current?.abort();
@@ -1042,6 +1080,14 @@ export function App() {
               onRunStageBC={handleRunStageBCOnly}
               onOpenPdf={() => setActiveTab('pdf')}
               onOpenStepKey={openStepSettings}
+              onToggleCanVisitShop={(canVisit) => {
+                updateSettings({ canVisitShop: canVisit });
+                showToast(
+                  canVisit
+                    ? 'Visit mode ON — keeps all shops (walk-in + remote)'
+                    : 'Remote-only mode ON — B & B-C remove shops without contact info'
+                );
+              }}
             />
 
             {hasLeads && (

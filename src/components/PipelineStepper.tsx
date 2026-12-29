@@ -34,6 +34,7 @@ interface PipelineStepperProps {
   onRunStageBC: () => void;
   onOpenPdf: () => void;
   onOpenStepKey: (step: CoreStepId) => void;
+  onToggleCanVisitShop: (canVisit: boolean) => void;
 }
 
 const CORE_STEP_META: Array<{ id: CoreStepId; code: string; title: string; subtitle: string }> = [
@@ -73,6 +74,7 @@ export function PipelineStepper({
   onRunStageBC,
   onOpenPdf,
   onOpenStepKey,
+  onToggleCanVisitShop,
 }: PipelineStepperProps) {
   const quotaVersion = useQuotaVersion();
   void quotaVersion;
@@ -166,16 +168,42 @@ export function PipelineStepper({
           )}
         </div>
 
-        <button
-          id="btn-run-stage-pdf"
-          type="button"
-          className="btn btn-ghost btn-sm"
-          disabled={!hasLeads}
-          onClick={onOpenPdf}
-        >
-          <FileText size={14} />
-          <span>Master PDF</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div className="visit-seg visit-seg-compact" role="group" aria-label="Can walk or visit local shops">
+            <span className="visit-seg-label">Can visit:</span>
+            <button
+              id="btn-step-visit-yes"
+              type="button"
+              className={`visit-seg-btn ${settings.canVisitShop ? 'active' : ''}`}
+              aria-pressed={settings.canVisitShop}
+              disabled={isRunning}
+              onClick={() => onToggleCanVisitShop(true)}
+            >
+              Yes
+            </button>
+            <button
+              id="btn-step-visit-no"
+              type="button"
+              className={`visit-seg-btn ${!settings.canVisitShop ? 'active remote' : ''}`}
+              aria-pressed={!settings.canVisitShop}
+              disabled={isRunning}
+              onClick={() => onToggleCanVisitShop(false)}
+            >
+              No
+            </button>
+          </div>
+
+          <button
+            id="btn-run-stage-pdf"
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={!hasLeads}
+            onClick={onOpenPdf}
+          >
+            <FileText size={14} />
+            <span>Master PDF</span>
+          </button>
+        </div>
       </div>
 
       <div className="m3-steps-grid">

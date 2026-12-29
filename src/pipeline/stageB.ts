@@ -1,6 +1,6 @@
 import { formatInr, TAXONOMY_BY_ID } from '../data/taxonomy';
 import { recordApiUsage } from '../utils/quotaTracker';
-import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
+import { buildConnectPlan, detectOwnership, hasRemoteContactInfo } from './ownershipAndConnect';
 import type { AuditLead, LLMProvider, SolutionBlueprint } from '../types/audit';
 
 export const STAGE_B_BATCH_SIZE = 5;
@@ -19,7 +19,7 @@ interface LlmShopOutput {
   howToConnect?: string;
 }
 
-function buildPrompt(batch: AuditLead[], areaName: string): string {
+function buildPrompt(batch: AuditLead[], areaName: string, canVisitShop = true): string {
   const shopPayload = batch.map((s) => {
     const ownership = s.ownership ?? detectOwnership(s.rawTags, s.name);
     return {
@@ -52,6 +52,10 @@ function buildPrompt(batch: AuditLead[], areaName: string): string {
     };
   });
 
+  const outreachConstraint = canVisitShop
+    ? `- Every shop may be approached remotely or via a polite walk-in visit using ONLY the real phone/email/social/hours listed.`
+    : `- REMOTE-ONLY MODE (USER CANNOT VISIT IN PERSON): Never suggest walking in, dropping by, or visiting the shop counter. Design 100% remote-closeable outreach using ONLY the shop's verified phone, WhatsApp, email, Instagram, Facebook, or website, plus remote video/WhatsApp demo steps and exact follow-up script.`;
+
   return `You are a practical Solutions Architect at "Biosphere", an AI & Web SaaS startup serving Indian local SMBs in ${areaName}.
 Analyze each shop below and return ONLY valid JSON matching this exact schema:
 {
@@ -66,7 +70,7 @@ Analyze each shop below and return ONLY valid JSON matching this exact schema:
       "monthlyRetainerInr": <realistic integer INR monthly fee inside recommendedBandInr>,
       "tier": "Starter" | "Growth" | "Pro",
       "pitchHook": "<one respectful, practical first outreach sentence referencing their shop name>",
-      "howToConnect": "<1-2 practical sentences on how Biosphere should contact this exact shop using ONLY the real phone/email/social/hours listed (or walk-in if none listed), noting franchise authority if applicable>"
+      "howToConnect": "<1-2 practical sentences on how Biosphere should contact this exact shop using ONLY the real phone/email/social/website listed, noting franchise authority if applicable>"
     }
   ]
 }
@@ -77,6 +81,7 @@ Rules:
 - Every shop MUST include 2-4 digitalGaps, 2-3 deliverables, 2-3 simple operational steps in howItWorks.
 - NEVER invent a phone number, email, WhatsApp, or website that is null in the input.
 - Never promise guaranteed viral growth, overnight results, or #1 rankings.
+${outreachConstraint}
 
 Shops to architect:
 ${JSON.stringify(shopPayload, null, 2)}`;
@@ -244,7 +249,7 @@ function buildFallbackGaps(lead: AuditLead): string[] {
   return gaps.slice(0, 4);
 }
 
-export function buildOfflineDraftSolution(lead: AuditLead): SolutionBlueprint {
+export function buildOfflineDraftSolution(lead: AuditLead, canVisitShop = true): SolutionBlueprint {
   const cat = TAXONOMY_BY_ID[lead.categoryId];
   const gapBonus =
     (!lead.digitalSignals.hasStandaloneWebsite ? 1000 : 0) +
@@ -261,7 +266,9 @@ export function buildOfflineDraftSolution(lead: AuditLead): SolutionBlueprint {
   const pitchHook =
     ownership.type === 'franchise_chain'
       ? `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby. Does this outlet manage local WhatsApp inquiries & web presence directly? Happy to share a brief 1-page audit.`
-      : `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby and built a simple WhatsApp + web plan to capture more direct customer inquiries without changing how your counter runs.`;
+      : canVisitShop
+        ? `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby and built a simple WhatsApp + web plan to capture more direct customer inquiries without changing how your counter runs.`
+        : `Hi ${lead.name} team — we reviewed your ${lead.subcategory.toLowerCase()} listing online and prepared a short 1-page WhatsApp + web plan to bring more direct inquiries. Happy to share it right here or walk through it on a quick 10-minute call.`;
 
   return {
     source: 'offline_heuristic',
@@ -277,7 +284,7 @@ export function buildOfflineDraftSolution(lead: AuditLead): SolutionBlueprint {
       tier: cat.pricingBand.tier,
     },
     pitchHook,
-    connectPlan: buildConnectPlan(lead, ownership, pitchHook),
+    connectPlan: buildConnectPlan(lead, ownership, pitchHook, undefined, !canVisitShop),
     generatedAt: new Date().toISOString(),
   };
 }
@@ -286,10 +293,11 @@ function normalizeLlmOutput(
   item: LlmShopOutput | undefined,
   lead: AuditLead,
   provider: LLMProvider,
-  modelUsed: string
+  modelUsed: string,
+  canVisitShop = true
 ): SolutionBlueprint {
   if (!item) {
-    return { ...buildOfflineDraftSolution(lead), source: provider, modelUsed: `${modelUsed} (fallback)` };
+    return { ...buildOfflineDraftSolution(lead, canVisitShop), source: provider, modelUsed: `${modelUsed} (fallback)` };
   }
 
   const cat = TAXONOMY_BY_ID[lead.categoryId];
@@ -348,7 +356,7 @@ function normalizeLlmOutput(
       tier: validTier,
     },
     pitchHook,
-    connectPlan: buildConnectPlan(lead, ownership, pitchHook, item.howToConnect),
+    connectPlan: buildConnectPlan(lead, ownership, pitchHook, item.howToConnect, !canVisitShop),
     generatedAt: new Date().toISOString(),
   };
 }
@@ -361,6 +369,7 @@ export interface StageBOptions {
   maxShops: number;
   offlineMode?: boolean;
   forceRerun?: boolean;
+  canVisitShop?: boolean;
   onLog: (level: 'info' | 'success' | 'warn' | 'error', message: string) => void;
   onProgress: (progress: number, detail: string) => void;
   onBatchUpdated: (updatedLeads: AuditLead[]) => void;
@@ -371,8 +380,33 @@ export async function runStageB(
   options: StageBOptions,
   signal?: AbortSignal
 ): Promise<AuditLead[]> {
-  const leads = allLeads.map((l) => ({ ...l }));
+  const canVisitShop = options.canVisitShop !== false;
+  const leadsSource = canVisitShop
+    ? allLeads
+    : allLeads.filter((l) => hasRemoteContactInfo(l));
+
+  if (!canVisitShop && leadsSource.length < allLeads.length) {
+    const removedCount = allLeads.length - leadsSource.length;
+    options.onLog(
+      'warn',
+      `Stage B Remote-Only Mode: removed ${removedCount} shop(s) with no phone/WhatsApp/email/social/website. Keeping ${leadsSource.length} reachable shop(s).`
+    );
+  }
+
+  const leads = leadsSource.map((l) => ({ ...l }));
   const pendingIndices: number[] = [];
+
+  if (leads.length === 0) {
+    options.onBatchUpdated([]);
+    options.onProgress(100, canVisitShop ? 'No shops to architect' : 'No shops with remote contact');
+    options.onLog(
+      'warn',
+      canVisitShop
+        ? 'Stage B: No leads available.'
+        : 'Stage B Remote-Only Mode: 0 shops have reachable contact info. Try Step A-C Gemini Search or switch "Can visit shop" to Yes.'
+    );
+    return leads;
+  }
 
   for (let i = 0; i < leads.length; i++) {
     if (
@@ -388,6 +422,7 @@ export async function runStageB(
   const targetIndices = pendingIndices.slice(0, Math.max(1, options.maxShops));
 
   if (targetIndices.length === 0) {
+    options.onBatchUpdated(leads);
     options.onProgress(100, 'All selected shops already architected');
     options.onLog('info', 'Stage B: No pending shops needed solution architecture.');
     return leads;
@@ -396,13 +431,13 @@ export async function runStageB(
   if (options.offlineMode) {
     options.onLog(
       'warn',
-      `Stage B running in Offline Rule-Engine mode (no LLM key) for ${targetIndices.length} shops.`
+      `Stage B running in Offline Rule-Engine mode (no LLM key) for ${targetIndices.length} ${canVisitShop ? '' : 'reachable '}shops.`
     );
     for (let i = 0; i < targetIndices.length; i++) {
       const idx = targetIndices[i];
       leads[idx] = {
         ...leads[idx],
-        solution: buildOfflineDraftSolution(leads[idx]),
+        solution: buildOfflineDraftSolution(leads[idx], canVisitShop),
         status: 'B_ARCHITECTED',
       };
     }
@@ -414,13 +449,13 @@ export async function runStageB(
   const totalBatches = Math.ceil(targetIndices.length / STAGE_B_BATCH_SIZE);
   options.onLog(
     'info',
-    `Stage B started — ${options.provider.toUpperCase()} (${options.model}) · ${targetIndices.length} shops across ${totalBatches} batches of up to ${STAGE_B_BATCH_SIZE}.`
+    `Stage B started — ${options.provider.toUpperCase()} (${options.model}) · ${targetIndices.length} ${canVisitShop ? '' : 'remote-reachable '}shops across ${totalBatches} batches of up to ${STAGE_B_BATCH_SIZE}.`
   );
 
   for (let b = 0; b < totalBatches; b++) {
     const slice = targetIndices.slice(b * STAGE_B_BATCH_SIZE, (b + 1) * STAGE_B_BATCH_SIZE);
     const batchLeads = slice.map((idx) => leads[idx]);
-    const prompt = buildPrompt(batchLeads, options.areaName);
+    const prompt = buildPrompt(batchLeads, options.areaName, canVisitShop);
 
     options.onProgress(
       Math.round((b / totalBatches) * 95),
@@ -469,7 +504,7 @@ export async function runStageB(
       for (const idx of slice) {
         leads[idx] = {
           ...leads[idx],
-          solution: buildOfflineDraftSolution(leads[idx]),
+          solution: buildOfflineDraftSolution(leads[idx], canVisitShop),
           status: 'B_ARCHITECTED',
         };
       }
@@ -493,7 +528,7 @@ export async function runStageB(
         const matched = parsedMap.get(lead.id) ?? [...parsedMap.values()][j];
         leads[idx] = {
           ...lead,
-          solution: normalizeLlmOutput(matched, lead, options.provider, options.model),
+          solution: normalizeLlmOutput(matched, lead, options.provider, options.model, canVisitShop),
           status: 'B_ARCHITECTED',
         };
       }

@@ -152,6 +152,37 @@ export function HomeDashboard({
           </button>
         </form>
 
+        <div className="visit-toggle-bar" role="group" aria-label="Can walk or visit local shops">
+          <div className="visit-toggle-text">
+            <strong>Can walk / visit local shops?</strong>
+            <span>
+              {settings.canVisitShop
+                ? 'Yes — keeps all shops (walk-in + remote)'
+                : 'No — B & B-C keep only shops with contact info'}
+            </span>
+          </div>
+          <div className="visit-seg">
+            <button
+              id="btn-home-visit-yes"
+              type="button"
+              className={`visit-seg-btn ${settings.canVisitShop ? 'active' : ''}`}
+              aria-pressed={settings.canVisitShop}
+              onClick={() => onUpdateSettings({ canVisitShop: true })}
+            >
+              Yes
+            </button>
+            <button
+              id="btn-home-visit-no"
+              type="button"
+              className={`visit-seg-btn ${!settings.canVisitShop ? 'active remote' : ''}`}
+              aria-pressed={!settings.canVisitShop}
+              onClick={() => onUpdateSettings({ canVisitShop: false })}
+            >
+              No · Remote only
+            </button>
+          </div>
+        </div>
+
         <div className="hero-quick-links">
           <button
             id="btn-load-sample"
