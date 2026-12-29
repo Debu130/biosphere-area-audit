@@ -1,5 +1,6 @@
 import {
   Clock,
+  CloudUpload,
   Download,
   FileSpreadsheet,
   FileText,
@@ -36,6 +37,8 @@ interface HomeDashboardProps {
   onOpenStepKey: (step: CoreStepId) => void;
   onImportJson: (file: File) => void;
   onOpenAudit: (session: AuditSession, tab?: 'leads' | 'pdf') => void;
+  onSaveAuditToDrive: (session: AuditSession) => void;
+  savingDriveId: string | null;
   onExportAuditJson: (session: AuditSession) => void;
   onExportAuditCsv: (session: AuditSession) => void;
   onDeleteAudit: (sessionId: string) => void;
@@ -67,6 +70,8 @@ export function HomeDashboard({
   onOpenStepKey,
   onImportJson,
   onOpenAudit,
+  onSaveAuditToDrive,
+  savingDriveId,
   onExportAuditJson,
   onExportAuditCsv,
   onDeleteAudit,
@@ -379,6 +384,16 @@ export function HomeDashboard({
                     >
                       <FileText size={14} />
                       <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-tonal btn-sm"
+                      disabled={item.leads.length === 0 || savingDriveId === item.id}
+                      onClick={() => onSaveAuditToDrive(item)}
+                      title="Save PDF directly to Google Drive (no login needed)"
+                    >
+                      <CloudUpload size={14} />
+                      <span>{savingDriveId === item.id ? 'Saving...' : 'Drive'}</span>
                     </button>
                     <button
                       type="button"

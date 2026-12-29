@@ -96,6 +96,8 @@ public class BiosphereNativePlugin extends Plugin {
         String rawFilename = call.getString("filename", "biosphere-export.json");
         String content = call.getString("content", "");
         String mimeType = call.getString("mimeType", "application/json");
+        boolean isBase64 = Boolean.TRUE.equals(call.getBoolean("isBase64", false));
+        String targetPackage = call.getString("targetPackage", "");
 
         String safeName = (rawFilename == null || rawFilename.trim().isEmpty())
                 ? "biosphere-export.json"
@@ -110,7 +112,12 @@ public class BiosphereNativePlugin extends Plugin {
 
             File outFile = new File(exportDir, safeName);
             try (FileOutputStream fos = new FileOutputStream(outFile, false)) {
-                fos.write((content != null ? content : "").getBytes(StandardCharsets.UTF_8));
+                if (isBase64 && content != null && !content.isEmpty()) {
+                    byte[] decoded = android.util.Base64.decode(content, android.util.Base64.DEFAULT);
+                    fos.write(decoded);
+                } else {
+                    fos.write((content != null ? content : "").getBytes(StandardCharsets.UTF_8));
+                }
                 fos.flush();
             }
 
@@ -123,12 +130,30 @@ public class BiosphereNativePlugin extends Plugin {
             shareIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
-            Intent chooser = Intent.createChooser(shareIntent, "Save or Share " + safeName);
-            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getActivity().startActivity(chooser);
+            boolean openedDirectTarget = false;
+            if (targetPackage != null && !targetPackage.trim().isEmpty()) {
+                Intent directIntent = new Intent(shareIntent);
+                directIntent.setPackage(targetPackage.trim());
+                directIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (directIntent.resolveActivity(getContext().getPackageManager()) != null) {
+                    try {
+                        getActivity().startActivity(directIntent);
+                        openedDirectTarget = true;
+                    } catch (ActivityNotFoundException ignored) {
+                        openedDirectTarget = false;
+                    }
+                }
+            }
+
+            if (!openedDirectTarget) {
+                Intent chooser = Intent.createChooser(shareIntent, "Save or Share " + safeName);
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getActivity().startActivity(chooser);
+            }
 
             JSObject result = new JSObject();
             result.put("shared", true);
+            result.put("directTarget", openedDirectTarget);
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Failed to export file: " + e.getMessage(), e);

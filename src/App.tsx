@@ -41,6 +41,7 @@ import type {
   StepApiConfig,
 } from './types/audit';
 import { printMasterPdf } from './utils/nativeBridge';
+import { savePdfToDrive } from './utils/pdfDriveExport';
 import {
   clearSavedSession,
   computeAuditStats,
@@ -85,6 +86,7 @@ export function App() {
   const [logs, setLogs] = useState<PipelineLogEntry[]>([]);
   const [isRunning, setIsRunning] = useState(false);
   const [isEnrichingContacts, setIsEnrichingContacts] = useState(false);
+  const [savingDriveId, setSavingDriveId] = useState<string | null>(null);
   const [enrichingLeadId, setEnrichingLeadId] = useState<string | null>(null);
   const [editingLead, setEditingLead] = useState<AuditLead | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -941,6 +943,36 @@ export function App() {
     void printMasterPdf(jobName);
   }, [session, appendLog]);
 
+  const handleSavePdfToDrive = useCallback(
+    async (target?: AuditSession) => {
+      const targetSession = target ?? session;
+      if (!targetSession || targetSession.leads.length === 0) return;
+      setSavingDriveId(targetSession.id);
+      appendLog('PDF', 'info', `Generating real A4 PDF for Google Drive (${targetSession.areaQuery})...`);
+      try {
+        const mode = await savePdfToDrive(targetSession);
+        setPdfHistory(recordPdfExport(targetSession));
+        if (mode === 'drive') {
+          appendLog('PDF', 'success', 'Opened Google Drive — tap Save to store PDF in your Drive.');
+          showToast('Opened Google Drive — tap Save');
+        } else if (mode === 'shared') {
+          appendLog('PDF', 'success', 'Opened share sheet — pick Google Drive to save your PDF.');
+          showToast('Pick Google Drive to save PDF');
+        } else {
+          appendLog('PDF', 'success', 'PDF downloaded — ready to save in Google Drive.');
+          showToast('PDF downloaded — upload to drive.google.com');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to prepare PDF for Drive';
+        appendLog('PDF', 'error', msg);
+        showToast(msg.slice(0, 72));
+      } finally {
+        setSavingDriveId(null);
+      }
+    },
+    [session, appendLog, showToast]
+  );
+
   const handleImportJson = useCallback(
     async (file: File) => {
       try {
@@ -1045,6 +1077,8 @@ export function App() {
             onOpenStepKey={openStepSettings}
             onImportJson={(f) => void handleImportJson(f)}
             onOpenAudit={handleOpenAudit}
+            onSaveAuditToDrive={(s) => void handleSavePdfToDrive(s)}
+            savingDriveId={savingDriveId}
             onExportAuditJson={(s) => void exportSessionJson(s)}
             onExportAuditCsv={(s) => void exportLeadsCsv(s)}
             onDeleteAudit={handleDeleteAudit}
@@ -1233,7 +1267,12 @@ export function App() {
 
               {activeTab === 'pdf' &&
                 (hasLeads ? (
-                  <MasterPdfReport session={session!} onPrintPdf={handlePrintPdf} />
+                  <MasterPdfReport
+                    session={session!}
+                    onPrintPdf={handlePrintPdf}
+                    onSaveToDrive={() => void handleSavePdfToDrive(session!)}
+                    isSavingToDrive={savingDriveId === session!.id}
+                  />
                 ) : (
                   <section
                     className="surface-card"

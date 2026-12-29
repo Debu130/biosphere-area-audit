@@ -1,16 +1,20 @@
-import { CheckCircle2, Printer, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CloudUpload, Loader2, Printer, ShieldCheck } from 'lucide-react';
 import { formatInr, SMB_TAXONOMY } from '../data/taxonomy';
 import type { AuditLead, AuditSession } from '../types/audit';
 
 interface MasterPdfReportProps {
   session: AuditSession;
   onPrintPdf?: () => void;
+  onSaveToDrive?: () => void;
+  isSavingToDrive?: boolean;
   showPreviewBar?: boolean;
 }
 
 export function MasterPdfReport({
   session,
   onPrintPdf,
+  onSaveToDrive,
+  isSavingToDrive = false,
   showPreviewBar = true,
 }: MasterPdfReportProps) {
   const leadsByCategory = new Map<number, AuditLead[]>();
@@ -49,19 +53,39 @@ export function MasterPdfReport({
 
   return (
     <div className="pdf-document">
-      {showPreviewBar && onPrintPdf && (
+      {showPreviewBar && (onPrintPdf || onSaveToDrive) && (
         <div className="pdf-preview-bar no-print">
           <div>
             <strong style={{ fontSize: '0.96rem' }}>Master Dossier A4 Print Preview</strong>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-              In Android Chrome print dialog, pick <strong>Save as PDF</strong> · Paper{' '}
-              <strong>ISO A4</strong> · Enable <strong>Background graphics</strong>.
+              Save directly to <strong>Google Drive</strong> (no login needed) or print as{' '}
+              <strong>ISO A4 PDF</strong>.
             </div>
           </div>
-          <button id="btn-download-master-pdf" type="button" className="btn btn-primary" onClick={onPrintPdf}>
-            <Printer size={16} />
-            <span>Download / Save as PDF</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {onSaveToDrive && (
+              <button
+                id="btn-save-pdf-drive"
+                type="button"
+                className="btn btn-tonal-primary"
+                disabled={isSavingToDrive}
+                onClick={onSaveToDrive}
+              >
+                {isSavingToDrive ? (
+                  <Loader2 size={16} className="spin" />
+                ) : (
+                  <CloudUpload size={16} />
+                )}
+                <span>{isSavingToDrive ? 'Preparing PDF...' : 'Save to Drive'}</span>
+              </button>
+            )}
+            {onPrintPdf && (
+              <button id="btn-download-master-pdf" type="button" className="btn btn-primary" onClick={onPrintPdf}>
+                <Printer size={16} />
+                <span>Download / Save as PDF</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
