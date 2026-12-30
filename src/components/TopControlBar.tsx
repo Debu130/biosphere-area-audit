@@ -46,6 +46,7 @@ export function TopControlBar({
         <button
           type="button"
           className="brand-lockup"
+          data-active={!showSearchInBar}
           onClick={onGoHome}
           aria-label="Biosphere Area Audit home"
         >
@@ -54,7 +55,7 @@ export function TopControlBar({
             alt="Biosphere"
             width={34}
             height={34}
-            style={{ borderRadius: 10, display: 'block', flexShrink: 0 }}
+            className="brand-logo-img"
           />
           <span className="brand-wordmark">
             <span className="brand-title">Biosphere</span>

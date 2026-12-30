@@ -64,6 +64,7 @@ function InnerSettingsModal({
 }: Omit<SettingsModalProps, 'open'>) {
   const [activeStep, setActiveStep] = useState<CoreStepId>(initialStep);
   const [showKey, setShowKey] = useState(false);
+  const [providerKeyCache, setProviderKeyCache] = useState<Partial<Record<string, string>>>({});
   const quotaVersion = useQuotaVersion();
   void quotaVersion;
 
@@ -85,9 +86,18 @@ function InnerSettingsModal({
       : 'https://console.groq.com/keys';
 
   const handleProviderChange = (provider: LLMProvider) => {
+    if (provider === current.provider) return;
+    const prevKeyId = `${activeStep}:${current.provider}`;
+    const nextKeyId = `${activeStep}:${provider}`;
+    setProviderKeyCache((prev) => ({
+      ...prev,
+      [prevKeyId]: current.apiKey,
+    }));
+    const restoredKey = providerKeyCache[nextKeyId] ?? '';
     onUpdateStepConfig(activeStep, {
       provider,
       model: defaultModelForProvider(provider),
+      apiKey: restoredKey,
     });
   };
 
@@ -153,7 +163,7 @@ function InnerSettingsModal({
           })}
         </div>
 
-        <div className="modal-body">
+        <div key={activeStep} className="modal-body tab-panel-enter">
           <div className="step-key-info-box">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: '0.9rem', color: 'var(--ink-primary)' }}>
@@ -193,7 +203,9 @@ function InnerSettingsModal({
             <div className="quota-bar-track" aria-hidden="true">
               <div
                 className={`quota-bar-fill tone-${quota.tone}`}
-                style={{ width: `${Math.max(quota.requestsToday > 0 ? 3 : 0, quota.usedPercent)}%` }}
+                style={{
+                  transform: `scaleX(${Math.min(1, Math.max(quota.requestsToday > 0 ? 0.03 : 0, quota.usedPercent / 100))})`,
+                }}
               />
             </div>
 

@@ -1,4 +1,5 @@
 import { CheckCircle2, CloudUpload, Loader2, Printer, ShieldCheck } from 'lucide-react';
+import { memo } from 'react';
 import { formatInr, SMB_TAXONOMY } from '../data/taxonomy';
 import type { AuditLead, AuditSession } from '../types/audit';
 
@@ -10,7 +11,7 @@ interface MasterPdfReportProps {
   showPreviewBar?: boolean;
 }
 
-export function MasterPdfReport({
+export const MasterPdfReport = memo(function MasterPdfReport({
   session,
   onPrintPdf,
   onSaveToDrive,
@@ -67,7 +68,7 @@ export function MasterPdfReport({
               <button
                 id="btn-save-pdf-drive"
                 type="button"
-                className="btn btn-tonal-primary"
+                className="btn btn-tonal-brand"
                 disabled={isSavingToDrive}
                 onClick={onSaveToDrive}
               >
@@ -157,8 +158,8 @@ export function MasterPdfReport({
           style={{
             padding: '14px 16px',
             borderRadius: 8,
-            background: '#f5f7f5',
-            border: '1px solid #dbe2dc',
+            background: 'var(--bg-surface-sunk)',
+            border: '1px solid var(--line-subtle)',
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
             gap: 10,
@@ -217,54 +218,56 @@ export function MasterPdfReport({
           </span>
         </div>
 
-        <table className="pdf-summary-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>SMB Category</th>
-              <th className="num">Leads</th>
-              <th className="num">B_C Approved</th>
-              <th className="num">No Website</th>
-              <th className="num">No WhatsApp</th>
-              <th className="num">Setup Pipeline</th>
-              <th className="num">Monthly MRR</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SMB_TAXONOMY.map((cat) => {
-              const list = leadsByCategory.get(cat.id) ?? [];
-              const bcCount = list.filter((l) => l.status === 'B_C_APPROVED').length;
-              const noWeb = list.filter((l) => !l.digitalSignals.hasStandaloneWebsite).length;
-              const noWa = list.filter((l) => !l.digitalSignals.hasWhatsApp).length;
-              const setupSum = list.reduce((s, l) => s + (l.solution?.pricing.setupFeeInr ?? 0), 0);
-              const mrrSum = list.reduce((s, l) => s + (l.solution?.pricing.monthlyRetainerInr ?? 0), 0);
-              return (
-                <tr key={cat.id} className={list.length === 0 ? 'zero-row' : ''}>
-                  <td className="mono">{String(cat.id).padStart(2, '0')}</td>
-                  <td>
-                    <strong>{cat.name}</strong>
-                  </td>
-                  <td className="num">{list.length}</td>
-                  <td className="num">{bcCount}</td>
-                  <td className="num">{noWeb}</td>
-                  <td className="num">{noWa}</td>
-                  <td className="num">{setupSum > 0 ? formatInr(setupSum) : '—'}</td>
-                  <td className="num">{mrrSum > 0 ? formatInr(mrrSum) : '—'}</td>
-                </tr>
-              );
-            })}
-            <tr style={{ background: '#edf3ef', fontWeight: 700 }}>
-              <td />
-              <td>Total Addressable Area Pipeline</td>
-              <td className="num">{session.stats.approvedACCount}</td>
-              <td className="num">{session.stats.approvedBCCount}</td>
-              <td className="num">{session.stats.noWebsiteCount}</td>
-              <td className="num">{session.stats.noWhatsAppCount}</td>
-              <td className="num">{formatInr(session.stats.totalSetupPipelineInr)}</td>
-              <td className="num">{formatInr(session.stats.totalMonthlyRetainerInr)}</td>
-            </tr>
-          </tbody>
-        </table>
+        <div className="pdf-table-wrap">
+          <table className="pdf-summary-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>SMB Category</th>
+                <th className="num">Leads</th>
+                <th className="num">B_C Approved</th>
+                <th className="num">No Website</th>
+                <th className="num">No WhatsApp</th>
+                <th className="num">Setup Pipeline</th>
+                <th className="num">Monthly MRR</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SMB_TAXONOMY.map((cat) => {
+                const list = leadsByCategory.get(cat.id) ?? [];
+                const bcCount = list.filter((l) => l.status === 'B_C_APPROVED').length;
+                const noWeb = list.filter((l) => !l.digitalSignals.hasStandaloneWebsite).length;
+                const noWa = list.filter((l) => !l.digitalSignals.hasWhatsApp).length;
+                const setupSum = list.reduce((s, l) => s + (l.solution?.pricing.setupFeeInr ?? 0), 0);
+                const mrrSum = list.reduce((s, l) => s + (l.solution?.pricing.monthlyRetainerInr ?? 0), 0);
+                return (
+                  <tr key={cat.id} className={list.length === 0 ? 'zero-row' : ''}>
+                    <td className="mono">{String(cat.id).padStart(2, '0')}</td>
+                    <td>
+                      <strong>{cat.name}</strong>
+                    </td>
+                    <td className="num">{list.length}</td>
+                    <td className="num">{bcCount}</td>
+                    <td className="num">{noWeb}</td>
+                    <td className="num">{noWa}</td>
+                    <td className="num">{setupSum > 0 ? formatInr(setupSum) : '—'}</td>
+                    <td className="num">{mrrSum > 0 ? formatInr(mrrSum) : '—'}</td>
+                  </tr>
+                );
+              })}
+              <tr style={{ background: 'var(--success-bg)', fontWeight: 700 }}>
+                <td />
+                <td>Total Addressable Area Pipeline</td>
+                <td className="num">{session.stats.approvedACCount}</td>
+                <td className="num">{session.stats.approvedBCCount}</td>
+                <td className="num">{session.stats.noWebsiteCount}</td>
+                <td className="num">{session.stats.noWhatsAppCount}</td>
+                <td className="num">{formatInr(session.stats.totalSetupPipelineInr)}</td>
+                <td className="num">{formatInr(session.stats.totalMonthlyRetainerInr)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {/* CATEGORY-GROUPED BUSINESS DOSSIER PAGES */}
@@ -378,12 +381,12 @@ export function MasterPdfReport({
 
                       <div className="pdf-biz-footer">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--ink-muted)' }}>
-                          <ShieldCheck size={13} color="#0e6f4a" />
+                          <ShieldCheck size={13} color="var(--success-ink)" />
                           <span>
                             {lead.compliance?.notes.join(' · ') ?? 'Stage B-C compliance pending'}
                           </span>
                         </div>
-                        <div className="mono" style={{ fontWeight: 700, color: '#0a4e36', fontSize: '0.84rem' }}>
+                        <div className="mono tabular-nums" style={{ fontWeight: 700, color: 'var(--success-ink)', fontSize: '0.84rem' }}>
                           Quote ({lead.solution.pricing.tier}): {lead.solution.pricing.rangeLabel}
                         </div>
                       </div>
@@ -402,4 +405,4 @@ export function MasterPdfReport({
       })}
     </div>
   );
-}
+});

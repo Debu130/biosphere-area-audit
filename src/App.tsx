@@ -105,6 +105,19 @@ export function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const sessionRef = useRef<AuditSession | null>(session);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -169,13 +182,13 @@ export function App() {
   );
 
   const commitSession = useCallback((updater: (prev: AuditSession) => AuditSession) => {
-    setSession((prev) => {
-      if (!prev) return prev;
-      const next = updater(prev);
-      saveSession(next);
-      setAuditHistory(upsertAuditInHistory(next));
-      return next;
-    });
+    const prev = sessionRef.current;
+    if (!prev) return;
+    const next = updater(prev);
+    sessionRef.current = next;
+    setSession(next);
+    saveSession(next);
+    setAuditHistory(upsertAuditInHistory(next));
   }, []);
 
   const setStageState = useCallback(
@@ -210,6 +223,7 @@ export function App() {
 
   const handleLoadSample = useCallback(() => {
     const sample = createSampleCanningSession();
+    sessionRef.current = sample;
     setSession(sample);
     saveSession(sample);
     setAuditHistory(upsertAuditInHistory(sample));
@@ -232,6 +246,7 @@ export function App() {
 
   const handleClearSession = useCallback(() => {
     clearSavedSession();
+    sessionRef.current = null;
     setSession(null);
     setLogs([]);
     setActiveTab('leads');
@@ -273,6 +288,7 @@ export function App() {
       stats: computeAuditStats([], 0, 0, 0),
     };
 
+    sessionRef.current = initialSession;
     setSession(initialSession);
     saveSession(initialSession);
     setAuditHistory(upsertAuditInHistory(initialSession));
@@ -518,8 +534,8 @@ export function App() {
 
     const now = new Date().toISOString();
     const baseSession: AuditSession = {
-      id: session?.id ?? `audit-${Date.now()}`,
-      createdAt: session?.createdAt ?? now,
+      id: `audit-${Date.now()}`,
+      createdAt: now,
       updatedAt: now,
       isSampleData: false,
       areaQuery: trimmedArea,
@@ -535,6 +551,7 @@ export function App() {
       },
       stats: computeAuditStats([], 0, 0, 0),
     };
+    sessionRef.current = baseSession;
     setSession(baseSession);
     saveSession(baseSession);
     setAuditHistory(upsertAuditInHistory(baseSession));
@@ -584,7 +601,7 @@ export function App() {
       setIsRunning(false);
       abortRef.current = null;
     }
-  }, [areaQuery, session, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, setStageState, showToast]);
+  }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, setStageState, showToast]);
 
   // Individual Stage A-C runner (noise stripping, dedup, normalize, 20-cat classify, franchise detect)
   const handleRunStageACOnly = useCallback(() => {
@@ -820,6 +837,7 @@ export function App() {
           model: acCfg.model,
           areaName: session.areaQuery,
           maxLeads: Math.min(25, settings.maxShopsForLlm),
+          remoteOnly: !settings.canVisitShop,
           onLog: (lvl, msg) => appendLog('AC', lvl, msg),
           onProgress: (done, total, name) => {
             if (done < total) showToast(`Finding contact ${done + 1}/${total}: ${name}`);
@@ -880,7 +898,9 @@ export function App() {
           target,
           session.areaQuery,
           geminiKey,
-          acCfg.model
+          acCfg.model,
+          undefined,
+          !settings.canVisitShop
         );
         commitSession((prev) => {
           const leads = prev.leads.map((l) => (l.id === leadId ? res.lead : l));
@@ -914,7 +934,14 @@ export function App() {
       commitSession((prev) => {
         const leads = prev.leads.map((l) =>
           l.id === leadId
-            ? applyContactPatch(l, patch, 'manual', undefined, 'Updated manually by user')
+            ? applyContactPatch(
+                l,
+                patch,
+                'manual',
+                undefined,
+                'Updated manually by user',
+                !settings.canVisitShop
+              )
             : l
         );
         return {
@@ -932,7 +959,7 @@ export function App() {
       appendLog('AC', 'success', `Manual contact saved for lead ${leadId}.`);
       showToast('Contact saved & connect links updated');
     },
-    [appendLog, commitSession, showToast]
+    [appendLog, commitSession, settings.canVisitShop, showToast]
   );
 
   const handlePrintPdf = useCallback(() => {
@@ -981,6 +1008,7 @@ export function App() {
         if (!parsed || !Array.isArray(parsed.leads) || !parsed.areaQuery) {
           throw new Error('Invalid backup JSON file.');
         }
+        sessionRef.current = parsed;
         setSession(parsed);
         saveSession(parsed);
         setAuditHistory(upsertAuditInHistory(parsed));
@@ -998,6 +1026,7 @@ export function App() {
 
   const handleOpenAudit = useCallback(
     (target: AuditSession, tab: 'leads' | 'pdf' = 'leads') => {
+      sessionRef.current = target;
       setSession(target);
       saveSession(target);
       setAreaQuery(target.areaQuery);
@@ -1020,6 +1049,7 @@ export function App() {
       setAuditHistory(next);
       if (session?.id === sessionId) {
         clearSavedSession();
+        sessionRef.current = null;
         setSession(null);
       }
       showToast('Deleted saved audit');
@@ -1092,7 +1122,12 @@ export function App() {
                   Viewing <strong>Canning, West Bengal sample data</strong> across all 20 categories.
                   Search any town above for live OpenStreetMap data.
                 </span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={handleClearSession}>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={isRunning || isEnrichingContacts}
+                  onClick={handleClearSession}
+                >
                   <Trash2 size={14} />
                   <span>Close sample</span>
                 </button>
@@ -1103,7 +1138,7 @@ export function App() {
               stageStates={stageStates}
               stats={stats}
               settings={settings}
-              isRunning={isRunning}
+              isRunning={isRunning || isEnrichingContacts}
               hasRawElements={Boolean(session && session.rawElements.length > 0)}
               hasLeads={hasLeads}
               hasArchitectedLeads={Boolean(session && session.leads.some((l) => Boolean(l.solution)))}
@@ -1240,51 +1275,53 @@ export function App() {
             </div>
 
             <div className="screen-workspace-content">
-              {activeTab === 'leads' &&
-                (hasLeads ? (
-                  <LeadExplorer
-                    leads={session!.leads}
-                    isEnrichingContacts={isEnrichingContacts}
-                    enrichingLeadId={enrichingLeadId}
-                    hasGeminiKey={hasGeminiACKey}
-                    onFindContactsBatch={() => void handleFindContactsBatch()}
-                    onFindSingleContact={(id) => void handleFindSingleContact(id)}
-                    onEditContact={(lead) => setEditingLead(lead)}
-                    onExportJson={() => session && void exportSessionJson(session)}
-                    onExportCsv={() => session && void exportLeadsCsv(session)}
-                    onImportJson={handleImportJson}
-                  />
-                ) : (
-                  <section
-                    className="surface-card"
-                    style={{ padding: 36, textAlign: 'center', color: 'var(--ink-secondary)' }}
-                  >
-                    {isRunning
-                      ? 'Harvesting OpenStreetMap businesses across 5 sequential batches...'
-                      : 'No businesses harvested yet for this query.'}
-                  </section>
-                ))}
+              <div key={activeTab} className="tab-panel-enter">
+                {activeTab === 'leads' &&
+                  (hasLeads ? (
+                    <LeadExplorer
+                      leads={session!.leads}
+                      isEnrichingContacts={isEnrichingContacts}
+                      enrichingLeadId={enrichingLeadId}
+                      hasGeminiKey={hasGeminiACKey}
+                      onFindContactsBatch={() => void handleFindContactsBatch()}
+                      onFindSingleContact={(id) => void handleFindSingleContact(id)}
+                      onEditContact={(lead) => setEditingLead(lead)}
+                      onExportJson={() => session && void exportSessionJson(session)}
+                      onExportCsv={() => session && void exportLeadsCsv(session)}
+                      onImportJson={handleImportJson}
+                    />
+                  ) : (
+                    <section
+                      className="surface-card"
+                      style={{ padding: 36, textAlign: 'center', color: 'var(--ink-secondary)' }}
+                    >
+                      {isRunning
+                        ? 'Harvesting OpenStreetMap businesses across 5 sequential batches...'
+                        : 'No businesses harvested yet for this query.'}
+                    </section>
+                  ))}
 
-              {activeTab === 'pdf' &&
-                (hasLeads ? (
-                  <MasterPdfReport
-                    session={session!}
-                    onPrintPdf={handlePrintPdf}
-                    onSaveToDrive={() => void handleSavePdfToDrive(session!)}
-                    isSavingToDrive={savingDriveId === session!.id}
-                  />
-                ) : (
-                  <section
-                    className="surface-card"
-                    style={{ padding: 36, textAlign: 'center', color: 'var(--ink-secondary)' }}
-                  >
-                    PDF report will be ready once leads are collected.
-                  </section>
-                ))}
+                {activeTab === 'pdf' &&
+                  (hasLeads ? (
+                    <MasterPdfReport
+                      session={session!}
+                      onPrintPdf={handlePrintPdf}
+                      onSaveToDrive={() => void handleSavePdfToDrive(session!)}
+                      isSavingToDrive={savingDriveId === session!.id}
+                    />
+                  ) : (
+                    <section
+                      className="surface-card"
+                      style={{ padding: 36, textAlign: 'center', color: 'var(--ink-secondary)' }}
+                    >
+                      PDF report will be ready once leads are collected.
+                    </section>
+                  ))}
 
-              {activeTab === 'logs' && <LiveLogPanel logs={logs} onClear={() => setLogs([])} />}
+                {activeTab === 'logs' && <LiveLogPanel logs={logs} onClear={() => setLogs([])} />}
 
-              {activeTab === 'json' && <JsonInspector session={session} />}
+                {activeTab === 'json' && <JsonInspector session={session} />}
+              </div>
             </div>
 
             {hasLeads && (

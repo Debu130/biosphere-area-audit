@@ -47,8 +47,7 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
       }}
     >
       <form
-        className="modal-card"
-        style={{ maxWidth: 540 }}
+        className="modal-card modal-card-md"
         onSubmit={(e) => {
           e.preventDefault();
           onSave(lead.id, {
@@ -68,18 +67,15 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
         <div className="modal-header">
           <div>
             <h3 id="contact-edit-title">Edit Contact &amp; Ownership</h3>
-            <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>{lead.name}</div>
+            <div className="modal-subtitle">{lead.name}</div>
           </div>
           <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
         </div>
 
-        <div
-          className="modal-body"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}
-        >
-          <div className="control-field" style={{ gridColumn: '1 / -1' }}>
+        <div className="modal-body modal-form-grid">
+          <div className="control-field modal-span-full">
             <label htmlFor="edit-ownership" className="control-label">
               Ownership Status (Manual Override)
             </label>
@@ -214,7 +210,7 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
           JSON/CSV backups immediately in <code>localStorage</code>.
         </p>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+        <div className="modal-footer-actions">
           <button type="button" className="btn btn-tonal" onClick={onClose}>
             Cancel
           </button>

@@ -98,7 +98,7 @@ export function HomeDashboard({
   }, [pdfHistory]);
 
   return (
-    <div className="home-stack no-print">
+    <div className="home-stack view-enter no-print">
       {/* Clean Google Material 3 Hero */}
       <section className="hero-empty">
         <img
@@ -192,7 +192,7 @@ export function HomeDashboard({
           <button
             id="btn-load-sample"
             type="button"
-            className="btn btn-tonal-primary btn-sm"
+            className="btn btn-tonal-brand btn-sm"
             onClick={onLoadSample}
           >
             <Sparkles size={14} />
@@ -272,7 +272,9 @@ export function HomeDashboard({
                   <div className="quota-mini-track" aria-hidden="true">
                     <div
                       className={`quota-bar-fill tone-${q.tone}`}
-                      style={{ width: `${Math.max(q.requestsToday > 0 ? 4 : 0, q.usedPercent)}%` }}
+                      style={{
+                        transform: `scaleX(${Math.min(1, Math.max(q.requestsToday > 0 ? 0.04 : 0, q.usedPercent / 100))})`,
+                      }}
                     />
                   </div>
                 </div>
@@ -318,10 +320,14 @@ export function HomeDashboard({
           </div>
         ) : (
           <div className="history-grid">
-            {filteredHistory.map((item) => {
+            {filteredHistory.map((item, idx) => {
               const pdfExports = pdfCountBySession[item.id] ?? 0;
               return (
-                <article key={item.id} className="history-card">
+                <article
+                  key={item.id}
+                  className="history-card"
+                  style={idx < 6 ? { animationDelay: `${idx * 35}ms` } : undefined}
+                >
                   <div className="history-card-top">
                     <div style={{ minWidth: 0 }}>
                       <h3 className="history-area-name">{item.areaQuery}</h3>
@@ -378,7 +384,7 @@ export function HomeDashboard({
                     </button>
                     <button
                       type="button"
-                      className="btn btn-tonal-primary btn-sm"
+                      className="btn btn-tonal-brand btn-sm"
                       disabled={item.leads.length === 0}
                       onClick={() => onOpenAudit(item, 'pdf')}
                     >
@@ -475,7 +481,7 @@ export function HomeDashboard({
                           {matchingSession && (
                             <button
                               type="button"
-                              className="btn btn-tonal-primary btn-sm"
+                              className="btn btn-tonal-brand btn-sm"
                               style={{ minHeight: 30, padding: '0 10px', fontSize: '0.75rem' }}
                               onClick={() => onOpenAudit(matchingSession, 'pdf')}
                             >

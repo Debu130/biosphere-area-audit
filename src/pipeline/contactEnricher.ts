@@ -22,7 +22,8 @@ export function applyContactPatch(
   patch: ContactPatch,
   origin: ContactSourceOrigin,
   sources?: ContactSourceRef[],
-  note?: string
+  note?: string,
+  remoteOnly = false
 ): AuditLead {
   const nextPhone =
     patch.phone !== undefined
@@ -116,7 +117,13 @@ export function applyContactPatch(
   if (updatedLead.solution) {
     updatedLead.solution = {
       ...updatedLead.solution,
-      connectPlan: buildConnectPlan(updatedLead, ownership, updatedLead.solution.pitchHook),
+      connectPlan: buildConnectPlan(
+        updatedLead,
+        ownership,
+        updatedLead.solution.pitchHook,
+        undefined,
+        remoteOnly
+      ),
     };
   }
 
@@ -217,7 +224,8 @@ export async function enrichSingleLeadWithGeminiSearch(
   areaName: string,
   apiKey: string,
   model: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  remoteOnly = false
 ): Promise<SingleEnrichResult> {
   const trimmedKey = apiKey.trim();
   if (!trimmedKey) {
@@ -350,7 +358,8 @@ export async function enrichSingleLeadWithGeminiSearch(
     patch,
     foundAny ? 'gemini_search' : lead.contactOrigin ?? 'osm',
     groundingSources,
-    note
+    note,
+    remoteOnly
   );
 
   // Apply AI-verified ownership (0 extra API calls) unless the user manually overrode it
@@ -377,10 +386,14 @@ export async function enrichSingleLeadWithGeminiSearch(
           ? 'Usually independently owned — owner typically has full authority to run local website, catalog, and WhatsApp lead automation.'
           : 'Direct owner decision-making — ideal fit for Biosphere Custom Website, WhatsApp AI, and workflow setup.';
 
+    const rawConf = cleanStr(parsed.confidence)?.toLowerCase();
+    const confidence: OwnershipInfo['confidence'] =
+      rawConf === 'high' ? 'high' : rawConf === 'low' || rawConf === 'not_found' ? 'low' : 'medium';
+
     updated.ownership = {
       type: aiOwnershipType,
       label,
-      confidence: parsed.confidence === 'high' ? 'high' : 'medium',
+      confidence,
       matchedBrand,
       reason,
       decisionMakerNote,
@@ -389,7 +402,13 @@ export async function enrichSingleLeadWithGeminiSearch(
     if (updated.solution) {
       updated.solution = {
         ...updated.solution,
-        connectPlan: buildConnectPlan(updated, updated.ownership, updated.solution.pitchHook),
+        connectPlan: buildConnectPlan(
+          updated,
+          updated.ownership,
+          updated.solution.pitchHook,
+          undefined,
+          remoteOnly
+        ),
       };
     }
   }
@@ -402,6 +421,7 @@ export interface BatchEnrichOptions {
   model: string;
   areaName: string;
   maxLeads: number;
+  remoteOnly?: boolean;
   onLog: (level: 'info' | 'success' | 'warn' | 'error', message: string) => void;
   onProgress: (done: number, total: number, currentName: string) => void;
   onUpdated: (updatedLeads: AuditLead[]) => void;
@@ -445,7 +465,8 @@ export async function enrichMissingContactsBatch(
         options.areaName,
         options.apiKey,
         options.model,
-        signal
+        signal,
+        Boolean(options.remoteOnly)
       );
       leads[idx] = result.lead;
       if (result.foundAny) {

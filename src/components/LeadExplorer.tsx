@@ -336,7 +336,7 @@ export function LeadExplorer({
           </div>
         ) : viewMode === 'cards' ? (
           <div className="leads-grid">
-            {filteredLeads.map((lead) => {
+            {filteredLeads.map((lead, idx) => {
               const isExpanded = expandedIds.has(lead.id);
               const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lead.lat.toFixed(6)},${lead.lon.toFixed(6)}`;
               const dialHref = lead.phone ? `tel:${lead.phone.replace(/[^+\d]/g, '')}` : '';
@@ -355,33 +355,24 @@ export function LeadExplorer({
               const isEnrichingThis = enrichingLeadId === lead.id;
 
               return (
-                <article key={lead.id} className="lead-card">
+                <article
+                  key={lead.id}
+                  className="lead-card"
+                  style={idx < 6 ? { animationDelay: `${Math.min(180, idx * 30)}ms` } : undefined}
+                >
                   <div className="lead-head">
                     <div style={{ minWidth: 0 }}>
                       <div className="lead-cat">
                         {String(lead.categoryId).padStart(2, '0')} · {lead.subcategory}
                         {lead.ownership && (
                           <span
-                            style={{
-                              marginLeft: 6,
-                              padding: '1px 7px',
-                              borderRadius: 999,
-                              fontSize: '0.68rem',
-                              fontWeight: 600,
-                              background:
-                                lead.ownership.type === 'franchise_chain'
-                                  ? 'var(--warn-bg)'
-                                  : lead.ownership.type === 'authorized_dealer'
-                                    ? 'var(--info-bg)'
-                                    : 'var(--bg-tonal)',
-                              color:
-                                lead.ownership.type === 'franchise_chain'
-                                  ? 'var(--warn-ink)'
-                                  : lead.ownership.type === 'authorized_dealer'
-                                    ? 'var(--info-ink)'
-                                    : 'var(--ink-secondary)',
-                              whiteSpace: 'nowrap',
-                            }}
+                            className={`owner-pill ${
+                              lead.ownership.type === 'franchise_chain'
+                                ? 'franchise'
+                                : lead.ownership.type === 'authorized_dealer'
+                                  ? 'dealer'
+                                  : 'independent'
+                            }`}
                           >
                             {lead.ownership.type === 'franchise_chain'
                               ? 'Franchise / Chain'
@@ -492,7 +483,7 @@ export function LeadExplorer({
                   </div>
 
                   {/* Quick Contact Actions: auto-show lookup + edit strip when OSM lacks phone/email */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                  <div className="action-chip-row">
                     {missingDirect && (
                       <>
                         {lookupLinks.slice(0, 3).map((lk) => (
@@ -502,8 +493,7 @@ export function LeadExplorer({
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => handleOpenLink(e, lk.href)}
-                            className="chip-btn"
-                            style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem', textDecoration: 'none' }}
+                            className="chip-btn action-chip"
                           >
                             <span>{lk.label}</span>
                             <ExternalLink size={10} />
@@ -511,8 +501,7 @@ export function LeadExplorer({
                         ))}
                         <button
                           type="button"
-                          className="chip-btn active"
-                          style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem' }}
+                          className="chip-btn action-chip active"
                           disabled={isEnrichingContacts || isEnrichingThis}
                           onClick={() => onFindSingleContact(lead.id)}
                         >
@@ -527,18 +516,14 @@ export function LeadExplorer({
                     )}
                     <button
                       type="button"
-                      className="chip-btn"
-                      style={{ minHeight: 28, padding: '0 10px', fontSize: '0.73rem' }}
+                      className="chip-btn action-chip"
                       onClick={() => onEditContact(lead)}
                     >
                       <Pencil size={10} />
                       <span>{missingDirect ? 'Add contact' : 'Edit contact'}</span>
                     </button>
                     {lead.contactOrigin && lead.contactOrigin !== 'osm' && lead.contactOrigin !== 'sample' && (
-                      <span
-                        className="mono"
-                        style={{ fontSize: '0.68rem', color: 'var(--brand-ink)', marginLeft: 2 }}
-                      >
+                      <span className="mono contact-origin-tag">
                         {lead.contactOrigin === 'gemini_search' ? 'web verified' : 'saved manually'}
                       </span>
                     )}
@@ -604,7 +589,7 @@ export function LeadExplorer({
                                 {lead.solution.connectPlan.bestTimeHint}
                                 {lead.ownership ? ` · ${lead.ownership.label}: ${lead.ownership.decisionMakerNote}` : ''}
                               </p>
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                              <div className="action-chip-row" style={{ marginBottom: 8 }}>
                                 {lead.solution.connectPlan.channels.map((ch, idx) => (
                                   <a
                                     key={`${ch.type}-${idx}`}
@@ -612,8 +597,7 @@ export function LeadExplorer({
                                     target={ch.type === 'call' || ch.type === 'email' ? undefined : '_blank'}
                                     rel={ch.type === 'call' || ch.type === 'email' ? undefined : 'noreferrer'}
                                     onClick={(e) => handleOpenLink(e, ch.href)}
-                                    className={`chip-btn ${ch.primary ? 'active' : ''}`}
-                                    style={{ minHeight: 30, fontSize: '0.75rem', textDecoration: 'none' }}
+                                    className={`chip-btn action-chip action-chip-md ${ch.primary ? 'active' : ''}`}
                                   >
                                     <span>{ch.label}</span>
                                     <ExternalLink size={10} />
@@ -622,8 +606,7 @@ export function LeadExplorer({
                                 {lead.phone && (
                                   <button
                                     type="button"
-                                    className="chip-btn"
-                                    style={{ minHeight: 30, fontSize: '0.75rem' }}
+                                    className="chip-btn action-chip action-chip-md"
                                     onClick={() => void handleCopyText(`ph-${lead.id}`, lead.phone!)}
                                   >
                                     {copiedId === `ph-${lead.id}` ? <Check size={11} /> : <Copy size={11} />}
@@ -637,7 +620,7 @@ export function LeadExplorer({
                                 <div className="lead-block-title" style={{ marginBottom: 4 }}>
                                   Find real public contacts online
                                 </div>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                <div className="action-chip-row">
                                   {lookupLinks.map((lk) => (
                                     <a
                                       key={lk.type}
@@ -645,8 +628,7 @@ export function LeadExplorer({
                                       target="_blank"
                                       rel="noreferrer"
                                       onClick={(e) => handleOpenLink(e, lk.href)}
-                                      className="chip-btn"
-                                      style={{ minHeight: 28, padding: '0 9px', fontSize: '0.72rem', textDecoration: 'none' }}
+                                      className="chip-btn action-chip"
                                     >
                                       <span>{lk.label}</span>
                                       <ExternalLink size={10} />
@@ -674,28 +656,14 @@ export function LeadExplorer({
                                 </div>
                               )}
 
-                              <div
-                                style={{
-                                  fontSize: '0.76rem',
-                                  color: 'var(--ink-secondary)',
-                                  padding: '8px 10px',
-                                  borderRadius: 8,
-                                  background: 'var(--bg-surface)',
-                                  border: '1px solid var(--line-subtle)',
-                                  display: 'flex',
-                                  alignItems: 'flex-start',
-                                  justifyContent: 'space-between',
-                                  gap: 8,
-                                }}
-                              >
+                              <div className="intro-msg-box">
                                 <div>
                                   <strong style={{ color: 'var(--ink-primary)' }}>Intro message: </strong>
                                   {lead.solution.connectPlan.introMessage}
                                 </div>
                                 <button
                                   type="button"
-                                  className="input-mini-btn"
-                                  style={{ width: 28, height: 28, flexShrink: 0 }}
+                                  className="input-mini-btn btn-mini-icon"
                                   aria-label="Copy intro message"
                                   onClick={() =>
                                     void handleCopyText(
@@ -704,7 +672,7 @@ export function LeadExplorer({
                                     )
                                   }
                                 >
-                                  {copiedId === `msg-${lead.id}` ? <Check size={13} color="#137333" /> : <Copy size={13} />}
+                                  {copiedId === `msg-${lead.id}` ? <Check size={13} color="var(--success-ink)" /> : <Copy size={13} />}
                                 </button>
                               </div>
                             </div>
@@ -712,7 +680,7 @@ export function LeadExplorer({
 
                           {lead.compliance && (
                             <div className="compliance-note">
-                              <ShieldCheck size={14} color="#137333" />
+                              <ShieldCheck size={14} color="var(--success-ink)" />
                               <span>{lead.compliance.notes.join(' · ')}</span>
                             </div>
                           )}
@@ -763,10 +731,14 @@ export function LeadExplorer({
                     <td>
                       <span
                         className={`status-badge ${
-                          lead.status === 'B_C_APPROVED' ? 'status-approved' : 'status-ac'
+                          lead.status === 'B_C_APPROVED'
+                            ? 'status-approved'
+                            : lead.status === 'B_C_FLAGGED'
+                              ? 'status-err'
+                              : 'status-ac'
                         }`}
                       >
-                        {lead.status === 'B_C_APPROVED' ? 'Verified' : lead.status}
+                        {lead.status === 'B_C_APPROVED' ? 'Verified' : lead.status === 'B_C_FLAGGED' ? 'Flagged' : lead.status}
                       </span>
                     </td>
                     <td>
@@ -784,7 +756,7 @@ export function LeadExplorer({
                       )}
                     </td>
                     <td>
-                      <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         {lead.phone ? (
                           <a
                             href={`tel:${lead.phone.replace(/[^+\d]/g, '')}`}
@@ -793,15 +765,18 @@ export function LeadExplorer({
                             {lead.phone}
                           </a>
                         ) : (
-                          <button
-                            type="button"
-                            className="expand-btn"
-                            style={{ padding: 0, fontSize: '0.78rem' }}
-                            onClick={() => onEditContact(lead)}
-                          >
-                            + Add contact
-                          </button>
+                          <span style={{ color: 'var(--ink-muted)', fontSize: '0.78rem' }}>No phone</span>
                         )}
+                        <button
+                          type="button"
+                          className="expand-btn"
+                          style={{ padding: 0, fontSize: '0.75rem' }}
+                          onClick={() => onEditContact(lead)}
+                          aria-label={`Edit contact and ownership for ${lead.name}`}
+                        >
+                          <Pencil size={10} />
+                          <span>{lead.phone ? 'Edit' : 'Add'}</span>
+                        </button>
                       </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
                         {lead.solution?.connectPlan

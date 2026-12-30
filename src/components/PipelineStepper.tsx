@@ -116,7 +116,7 @@ export function PipelineStepper({
             <button
               id="btn-run-stage-b"
               type="button"
-              className="btn btn-tonal-primary btn-sm step-action-btn"
+              className="btn btn-tonal-brand btn-sm step-action-btn"
               style={{ flex: 1 }}
               disabled={isRunning || !hasLeads}
               onClick={() => (hasKey ? onRunStageB(false) : onOpenStepKey('B'))}
@@ -162,7 +162,7 @@ export function PipelineStepper({
             4-Step Pipeline
           </strong>
           {stats.rawOsmCount > 0 && (
-            <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
+            <span className="mono tabular-nums" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
               {stats.rawOsmCount} raw → {stats.approvedACCount} approved → {stats.approvedBCCount} verified
             </span>
           )}
@@ -246,7 +246,7 @@ export function PipelineStepper({
               <div className="m3-step-progress-track" aria-hidden="true">
                 <div
                   className="m3-step-progress-fill"
-                  style={{ width: `${Math.min(100, Math.max(0, st.progress))}%` }}
+                  style={{ transform: `scaleX(${Math.min(1, Math.max(0, st.progress / 100))})` }}
                 />
               </div>
 
