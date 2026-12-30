@@ -1,6 +1,6 @@
-import type { AuditLead, ContactSourceOrigin, ContactSourceRef } from '../types/audit';
+import type { AuditLead, ContactSourceOrigin, ContactSourceRef, OwnershipInfo, OwnershipType } from '../types/audit';
 import { recordApiUsage } from '../utils/quotaTracker';
-import { buildConnectPlan, detectOwnership } from './ownershipAndConnect';
+import { buildConnectPlan, buildManualOwnership, detectOwnership } from './ownershipAndConnect';
 import { computeDigitalSignals, normalizeEmail, normalizePhone, normalizeUrl } from './stageAC';
 
 const ENRICH_DELAY_MS = 1800;
@@ -14,6 +14,7 @@ export interface ContactPatch {
   facebook?: string;
   openingHours?: string;
   ownerName?: string;
+  ownershipType?: OwnershipType;
 }
 
 export function applyContactPatch(
@@ -85,7 +86,9 @@ export function applyContactPatch(
     nextHours
   );
 
-  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+  const ownership: OwnershipInfo = patch.ownershipType
+    ? buildManualOwnership(patch.ownershipType, lead.ownership?.matchedBrand)
+    : lead.ownership ?? detectOwnership(lead.rawTags, lead.name, lead.categoryId);
 
   const mergedSources =
     sources && sources.length > 0
@@ -138,6 +141,9 @@ Return ONLY a valid JSON object matching this exact schema (use null if NOT foun
   "facebook": "<real Facebook page URL or null>",
   "openingHours": "<real opening hours string or null>",
   "ownerName": "<real publicly listed owner/doctor/contact person name or null>",
+  "ownershipType": "independent" | "franchise_chain" | "authorized_dealer" | "unknown",
+  "matchedBrand": "<official chain/franchise brand name if franchise_chain or authorized_dealer, else null>",
+  "ownershipReason": "<1 short factual sentence explaining why it is independent, franchise/chain, or dealer>",
   "confidence": "high" | "medium" | "low" | "not_found",
   "note": "<1 short sentence summarizing what public directory/site listed it or that nothing verified was found>"
 }
@@ -145,8 +151,9 @@ Return ONLY a valid JSON object matching this exact schema (use null if NOT foun
 STRICT ANTI-HALLUCINATION RULES:
 1. NEVER guess, invent, or generate placeholder phone numbers, emails, or URLs.
 2. Only include values that explicitly appear in the Google Search results for THIS exact business near ${areaName}.
-3. If a field is not clearly verified in search results, output null.
-4. Output JSON only — no markdown fences, no commentary.`;
+3. For ownershipType: default to "independent" for local family-owned/proprietor shops (even if they include words like "Pvt Ltd", "Outlet", "Store", or "Branch"). Only mark "franchise_chain" if search confirms it is an official branch/franchise of a recognized chain brand.
+4. If a field is not clearly verified in search results, output null.
+5. Output JSON only — no markdown fences, no commentary.`;
 }
 
 function parseJsonLoose(raw: string): Record<string, unknown> | null {
@@ -345,6 +352,47 @@ export async function enrichSingleLeadWithGeminiSearch(
     groundingSources,
     note
   );
+
+  // Apply AI-verified ownership (0 extra API calls) unless the user manually overrode it
+  const aiOwnershipType = cleanStr(parsed.ownershipType)?.toLowerCase();
+  if (
+    !lead.ownership?.manualOverride &&
+    (aiOwnershipType === 'independent' ||
+      aiOwnershipType === 'franchise_chain' ||
+      aiOwnershipType === 'authorized_dealer')
+  ) {
+    const matchedBrand = cleanStr(parsed.matchedBrand);
+    const reason =
+      cleanStr(parsed.ownershipReason) || 'Verified via Gemini Google Search grounding';
+    const label =
+      aiOwnershipType === 'franchise_chain'
+        ? 'Likely Franchise / Chain'
+        : aiOwnershipType === 'authorized_dealer'
+          ? 'Local Dealer (Brand Partner)'
+          : 'Independent Local SMB';
+    const decisionMakerNote =
+      aiOwnershipType === 'franchise_chain'
+        ? 'Confirm whether this outlet owner has permission for local WhatsApp/web campaigns or if approvals go through regional/HQ marketing.'
+        : aiOwnershipType === 'authorized_dealer'
+          ? 'Usually independently owned — owner typically has full authority to run local website, catalog, and WhatsApp lead automation.'
+          : 'Direct owner decision-making — ideal fit for Biosphere Custom Website, WhatsApp AI, and workflow setup.';
+
+    updated.ownership = {
+      type: aiOwnershipType,
+      label,
+      confidence: parsed.confidence === 'high' ? 'high' : 'medium',
+      matchedBrand,
+      reason,
+      decisionMakerNote,
+      source: 'gemini_search',
+    };
+    if (updated.solution) {
+      updated.solution = {
+        ...updated.solution,
+        connectPlan: buildConnectPlan(updated, updated.ownership, updated.solution.pitchHook),
+      };
+    }
+  }
 
   return { lead: updated, foundAny, note };
 }

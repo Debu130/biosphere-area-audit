@@ -1,97 +1,165 @@
 import type { AuditLead, ConnectChannel, ConnectPlan, LookupLink, OwnershipInfo } from '../types/audit';
 
-// Recognizable Indian & global franchise/chain brands (strictly distinguished from authorized dealers)
-const FRANCHISE_BRANDS: Array<{ name: string; regex: RegExp; kind: 'franchise_chain' | 'authorized_dealer' }> = [
-  // Food & Beverage chains
-  { name: "Domino's Pizza", regex: /\bdomino'?s\b/i, kind: 'franchise_chain' },
-  { name: 'Pizza Hut', regex: /\bpizza hut\b/i, kind: 'franchise_chain' },
-  { name: 'KFC', regex: /\bkfc\b/i, kind: 'franchise_chain' },
-  { name: "McDonald's", regex: /\bmcdonald'?s\b/i, kind: 'franchise_chain' },
-  { name: 'Burger King', regex: /\bburger king\b/i, kind: 'franchise_chain' },
-  { name: 'Subway', regex: /\bsubway\b/i, kind: 'franchise_chain' },
-  { name: 'Baskin Robbins', regex: /\bbaskin\s*robbins\b/i, kind: 'franchise_chain' },
-  { name: 'Mio Amore', regex: /\bmio amore\b/i, kind: 'franchise_chain' },
-  { name: 'Monginis', regex: /\bmonginis\b/i, kind: 'franchise_chain' },
-  { name: 'Café Coffee Day', regex: /\b(cafe coffee day|ccd)\b/i, kind: 'franchise_chain' },
-  { name: 'Starbucks', regex: /\bstarbucks\b/i, kind: 'franchise_chain' },
-  { name: 'Wow! Momo', regex: /\bwow!?\s*momo\b/i, kind: 'franchise_chain' },
-  { name: 'Arsalan', regex: /\barsalan\b/i, kind: 'franchise_chain' },
-  { name: 'Keventer', regex: /\bkeventers?\b/i, kind: 'franchise_chain' },
-  { name: 'Amul Parlour', regex: /\bamul\b/i, kind: 'franchise_chain' },
-  { name: 'Mother Dairy', regex: /\bmother dairy\b/i, kind: 'franchise_chain' },
-  // Grocery & Retail chains
-  { name: 'Reliance Smart/Digital/Trends', regex: /\breliance\s*(smart|fresh|digital|trends|mart|jewels)?\b/i, kind: 'franchise_chain' },
-  { name: "Spencer's", regex: /\bspencer'?s\b/i, kind: 'franchise_chain' },
-  { name: 'DMart', regex: /\bd-?mart\b/i, kind: 'franchise_chain' },
-  { name: 'More Supermarket', regex: /\bmore\s*(supermarket|megastore|retail)\b/i, kind: 'franchise_chain' },
-  { name: 'Smart Bazaar', regex: /\bsmart bazaar\b/i, kind: 'franchise_chain' },
-  { name: 'Zudio', regex: /\bzudio\b/i, kind: 'franchise_chain' },
-  { name: 'Pantaloons', regex: /\bpantaloons\b/i, kind: 'franchise_chain' },
-  { name: 'Max Fashion', regex: /\bmax fashion\b/i, kind: 'franchise_chain' },
-  { name: 'Bata', regex: /\bbata\b/i, kind: 'franchise_chain' },
-  { name: "Khadim's", regex: /\bkhadim'?s?\b/i, kind: 'franchise_chain' },
-  { name: 'Sreeleathers', regex: /\bsreeleathers\b/i, kind: 'franchise_chain' },
-  { name: 'Lenskart', regex: /\blenskart\b/i, kind: 'franchise_chain' },
-  { name: 'Tanishq', regex: /\btanishq\b/i, kind: 'franchise_chain' },
-  { name: 'Kalyan Jewellers', regex: /\bkalyan jewellers\b/i, kind: 'franchise_chain' },
-  { name: 'Senco Gold', regex: /\bsenco gold\b/i, kind: 'franchise_chain' },
-  { name: 'Titan', regex: /\btitan\s*(world|eye|showroom)?\b/i, kind: 'franchise_chain' },
-  { name: 'Raymond', regex: /\braymond\b/i, kind: 'franchise_chain' },
-  { name: 'Manyavar', regex: /\bmanyavar\b/i, kind: 'franchise_chain' },
-  // Beauty & Wellness
-  { name: 'Lakmé Salon', regex: /\blakm[eé]\b/i, kind: 'franchise_chain' },
-  { name: 'Jawed Habib', regex: /\bjawed habib\b/i, kind: 'franchise_chain' },
-  { name: 'VLCC', regex: /\bvlcc\b/i, kind: 'franchise_chain' },
-  { name: 'Naturals Salon', regex: /\bnaturals\s*(salon|unisex)\b/i, kind: 'franchise_chain' },
-  { name: 'Gold’s Gym', regex: /\bgold'?s gym\b/i, kind: 'franchise_chain' },
-  { name: 'Anytime Fitness', regex: /\banytime fitness\b/i, kind: 'franchise_chain' },
-  // Healthcare & Diagnostics
-  { name: 'Apollo Pharmacy / Clinic', regex: /\bapollo\s*(pharmacy|clinic|diagnostics|hospital|tyre)\b/i, kind: 'franchise_chain' },
-  { name: 'MedPlus', regex: /\bmedplus\b/i, kind: 'franchise_chain' },
-  { name: 'Dr Lal PathLabs', regex: /\b(dr\.?\s*)?lal path\b/i, kind: 'franchise_chain' },
-  { name: 'Thyrocare', regex: /\bthyrocare\b/i, kind: 'franchise_chain' },
-  { name: 'SRL / Agilus Diagnostics', regex: /\b(srl|agilus)\s*diag/i, kind: 'franchise_chain' },
-  { name: 'Frank Ross', regex: /\bfrank ross\b/i, kind: 'franchise_chain' },
-  { name: 'Suraksha Diagnostics', regex: /\bsuraksha\b/i, kind: 'franchise_chain' },
-  // Education
-  { name: 'Kidzee', regex: /\bkidzee\b/i, kind: 'franchise_chain' },
-  { name: 'EuroKids', regex: /\beurokids\b/i, kind: 'franchise_chain' },
-  { name: 'NIIT', regex: /\bniit\b/i, kind: 'franchise_chain' },
-  { name: 'Aptech', regex: /\baptech\b/i, kind: 'franchise_chain' },
-  { name: 'Allen Career', regex: /\ballen\s*(career|coaching)\b/i, kind: 'franchise_chain' },
-  // Finance / Insurance / Couriers / Laundry
-  { name: 'Muthoot Finance', regex: /\bmuthoot\b/i, kind: 'franchise_chain' },
-  { name: 'Manappuram Finance', regex: /\bmanappuram\b/i, kind: 'franchise_chain' },
-  { name: 'Bandhan Bank', regex: /\bbandhan\b/i, kind: 'franchise_chain' },
-  { name: 'LIC Office', regex: /\blic\b/i, kind: 'franchise_chain' },
-  { name: 'Star Health', regex: /\bstar health\b/i, kind: 'franchise_chain' },
-  { name: 'DTDC', regex: /\bdtdc\b/i, kind: 'franchise_chain' },
-  { name: 'Blue Dart', regex: /\bblue\s*dart\b/i, kind: 'franchise_chain' },
-  { name: 'Delhivery', regex: /\bdelhivery\b/i, kind: 'franchise_chain' },
-  { name: 'Tumbledry', regex: /\btumbledry\b/i, kind: 'franchise_chain' },
-  // Authorized Dealers / Branded Retail Partners (independent owner usually controls local marketing!)
-  { name: 'Asian Paints', regex: /\basian paints\b/i, kind: 'authorized_dealer' },
-  { name: 'Berger Paints', regex: /\bberger\b/i, kind: 'authorized_dealer' },
-  { name: 'UltraTech Cement', regex: /\bultratech\b/i, kind: 'authorized_dealer' },
-  { name: 'Ambuja Cement', regex: /\bambuja\b/i, kind: 'authorized_dealer' },
-  { name: 'Tata Tiscon', regex: /\btata tiscon\b/i, kind: 'authorized_dealer' },
-  { name: 'Shyam Steel', regex: /\bshyam steel\b/i, kind: 'authorized_dealer' },
-  { name: 'Sleepwell', regex: /\bsleepwell\b/i, kind: 'authorized_dealer' },
-  { name: 'Kurlon', regex: /\bkurlon\b/i, kind: 'authorized_dealer' },
-  { name: 'MRF / CEAT', regex: /\b(mrf|ceat)\b/i, kind: 'authorized_dealer' },
-  { name: 'Exide / Amaron', regex: /\b(exide|amaron)\b/i, kind: 'authorized_dealer' },
-  { name: 'Hero / Honda / Bajaj / TVS', regex: /\b(hero motocorp|royal enfield|bajaj auto|tvs motors)\b/i, kind: 'authorized_dealer' },
-  { name: 'Maruti / Hyundai / Tata / Mahindra', regex: /\b(maruti suzuki|hyundai|tata motors|mahindra)\b/i, kind: 'authorized_dealer' },
-  { name: 'Samsung / Vivo / Oppo / Realme / Jio / Airtel', regex: /\b(samsung plaza|vivo store|oppo store|realme store|jio store|airtel store)\b/i, kind: 'authorized_dealer' },
+// Strict Indian & global franchise/chain brand rules with category guards
+// Ambiguous names (e.g., "Bandhan", "Reliance", "Titan", "Apollo", "LIC") ONLY trigger inside their matching category.
+interface BrandRule {
+  name: string;
+  regex: RegExp;
+  kind: 'franchise_chain' | 'authorized_dealer';
+  allowedCategories?: number[];
+}
+
+const FRANCHISE_BRANDS: BrandRule[] = [
+  // Food & Beverage chains (Cat 1)
+  { name: "Domino's Pizza", regex: /\bdomino'?s\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Pizza Hut', regex: /\bpizza hut\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'KFC', regex: /\bkfc\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: "McDonald's", regex: /\bmcdonald'?s\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Burger King', regex: /\bburger king\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Subway', regex: /\bsubway\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Baskin Robbins', regex: /\bbaskin\s*robbins\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Mio Amore', regex: /\bmio amore\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Monginis', regex: /\bmonginis\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Café Coffee Day', regex: /\b(cafe coffee day|ccd)\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Starbucks', regex: /\bstarbucks\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Wow! Momo', regex: /\bwow!?\s*momo\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Arsalan', regex: /\barsalan\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Keventer', regex: /\bkeventers?\b/i, kind: 'franchise_chain', allowedCategories: [1] },
+  { name: 'Amul', regex: /\bamul\b/i, kind: 'franchise_chain', allowedCategories: [1, 2] },
+  { name: 'Mother Dairy', regex: /\bmother dairy\b/i, kind: 'franchise_chain', allowedCategories: [1, 2] },
+  // Grocery & Retail chains (Cat 2, 3, 7, 19)
+  {
+    name: 'Reliance',
+    regex: /\breliance\s+(smart|fresh|digital|trends|mart|jewels|retail|footprint|market|jiomart)\b/i,
+    kind: 'franchise_chain',
+    allowedCategories: [2, 3, 7, 19],
+  },
+  { name: "Spencer's", regex: /\bspencer'?s\b/i, kind: 'franchise_chain', allowedCategories: [2] },
+  { name: 'DMart', regex: /\bd-?mart\b/i, kind: 'franchise_chain', allowedCategories: [2, 3] },
+  { name: 'More Supermarket', regex: /\bmore\s+(supermarket|megastore|retail)\b/i, kind: 'franchise_chain', allowedCategories: [2] },
+  { name: 'Smart Bazaar', regex: /\bsmart bazaar\b/i, kind: 'franchise_chain', allowedCategories: [2] },
+  { name: 'Zudio', regex: /\bzudio\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Pantaloons', regex: /\bpantaloons\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Max Fashion', regex: /\bmax fashion\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Bata', regex: /\bbata\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: "Khadim's", regex: /\bkhadim'?s?\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Sreeleathers', regex: /\bsreeleathers\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Lenskart', regex: /\blenskart\b/i, kind: 'franchise_chain', allowedCategories: [3, 5] },
+  { name: 'Tanishq', regex: /\btanishq\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Kalyan Jewellers', regex: /\bkalyan jewellers\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Senco Gold', regex: /\bsenco gold\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Titan', regex: /\btitan\s*(world|eye|eyeplus|showroom|watches)\b|\btitan\b/i, kind: 'franchise_chain', allowedCategories: [3, 5] },
+  { name: 'Raymond', regex: /\braymond\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  { name: 'Manyavar', regex: /\bmanyavar\b/i, kind: 'franchise_chain', allowedCategories: [3] },
+  // Beauty & Wellness (Cat 4, 12)
+  { name: 'Lakmé Salon', regex: /\blakm[eé]\s*(salon|studio|beauty)?\b/i, kind: 'franchise_chain', allowedCategories: [4] },
+  { name: 'Jawed Habib', regex: /\bjawed habib\b/i, kind: 'franchise_chain', allowedCategories: [4] },
+  { name: 'VLCC', regex: /\bvlcc\b/i, kind: 'franchise_chain', allowedCategories: [4] },
+  { name: 'Naturals Salon', regex: /\bnaturals\s+(salon|unisex)\b/i, kind: 'franchise_chain', allowedCategories: [4] },
+  { name: "Gold's Gym", regex: /\bgold'?s gym\b/i, kind: 'franchise_chain', allowedCategories: [12] },
+  { name: 'Anytime Fitness', regex: /\banytime fitness\b/i, kind: 'franchise_chain', allowedCategories: [12] },
+  // Healthcare & Diagnostics (Cat 5) and Apollo Tyres (Cat 9)
+  { name: 'Apollo Pharmacy / Clinic', regex: /\bapollo\s+(pharmacy|clinic|diagnostics|hospital|dental|sugar|spectacle)\b/i, kind: 'franchise_chain', allowedCategories: [5] },
+  { name: 'Apollo Tyres', regex: /\bapollo\s+tyres?\b/i, kind: 'franchise_chain', allowedCategories: [9] },
+  { name: 'MedPlus', regex: /\bmedplus\b/i, kind: 'franchise_chain', allowedCategories: [5] },
+  { name: 'Dr Lal PathLabs', regex: /\b(dr\.?\s*)?lal path\s*labs?\b/i, kind: 'franchise_chain', allowedCategories: [5] },
+  { name: 'Thyrocare', regex: /\bthyrocare\b/i, kind: 'franchise_chain', allowedCategories: [5] },
+  { name: 'SRL / Agilus Diagnostics', regex: /\b(srl|agilus)\s*diag/i, kind: 'franchise_chain', allowedCategories: [5] },
+  { name: 'Frank Ross', regex: /\bfrank ross\b/i, kind: 'franchise_chain', allowedCategories: [5] },
+  { name: 'Suraksha Diagnostics', regex: /\bsuraksha\s*(diag|path|lab|clinic)\b/i, kind: 'franchise_chain', allowedCategories: [5] },
+  // Education (Cat 6)
+  { name: 'Kidzee', regex: /\bkidzee\b/i, kind: 'franchise_chain', allowedCategories: [6] },
+  { name: 'EuroKids', regex: /\beurokids\b/i, kind: 'franchise_chain', allowedCategories: [6] },
+  { name: 'NIIT', regex: /\bniit\b/i, kind: 'franchise_chain', allowedCategories: [6] },
+  { name: 'Aptech', regex: /\baptech\b/i, kind: 'franchise_chain', allowedCategories: [6] },
+  { name: 'Allen Career', regex: /\ballen\s+(career|coaching|institute)\b/i, kind: 'franchise_chain', allowedCategories: [6] },
+  // Finance / Insurance / Couriers / Laundry (Cat 15, 18)
+  { name: 'Muthoot Finance', regex: /\bmuthoot\b/i, kind: 'franchise_chain', allowedCategories: [18] },
+  { name: 'Manappuram Finance', regex: /\bmanappuram\b/i, kind: 'franchise_chain', allowedCategories: [18] },
+  { name: 'Bandhan Bank', regex: /\bbandhan\s*(bank|finance|branch|office|microfinance)?\b/i, kind: 'franchise_chain', allowedCategories: [18] },
+  { name: 'LIC', regex: /\blic\b/i, kind: 'franchise_chain', allowedCategories: [18] },
+  { name: 'Star Health', regex: /\bstar health\b/i, kind: 'franchise_chain', allowedCategories: [18] },
+  { name: 'DTDC', regex: /\bdtdc\b/i, kind: 'franchise_chain', allowedCategories: [15] },
+  { name: 'Blue Dart', regex: /\bblue\s*dart\b/i, kind: 'franchise_chain', allowedCategories: [15] },
+  { name: 'Delhivery', regex: /\bdelhivery\b/i, kind: 'franchise_chain', allowedCategories: [15] },
+  { name: 'Tumbledry', regex: /\btumbledry\b/i, kind: 'franchise_chain', allowedCategories: [15] },
+  // Authorized Dealers / Branded Retail Partners
+  { name: 'Asian Paints', regex: /\basian paints\b/i, kind: 'authorized_dealer', allowedCategories: [8, 11, 19] },
+  { name: 'Berger Paints', regex: /\bberger\s*(paints)?\b/i, kind: 'authorized_dealer', allowedCategories: [8, 11, 19] },
+  { name: 'UltraTech Cement', regex: /\bultratech\b/i, kind: 'authorized_dealer', allowedCategories: [11, 19] },
+  { name: 'Ambuja Cement', regex: /\bambuja\b/i, kind: 'authorized_dealer', allowedCategories: [11, 19] },
+  { name: 'Tata Tiscon', regex: /\btata tiscon\b/i, kind: 'authorized_dealer', allowedCategories: [11, 19] },
+  { name: 'Shyam Steel', regex: /\bshyam steel\b/i, kind: 'authorized_dealer', allowedCategories: [11, 19] },
+  { name: 'Sleepwell', regex: /\bsleepwell\b/i, kind: 'authorized_dealer', allowedCategories: [8] },
+  { name: 'Kurlon', regex: /\bkurlon\b/i, kind: 'authorized_dealer', allowedCategories: [8] },
+  { name: 'MRF / CEAT', regex: /\b(mrf|ceat)\b/i, kind: 'authorized_dealer', allowedCategories: [9] },
+  { name: 'Exide / Amaron', regex: /\b(exide|amaron)\b/i, kind: 'authorized_dealer', allowedCategories: [9] },
+  { name: 'Hero / Honda / Bajaj / TVS', regex: /\b(hero motocorp|royal enfield|bajaj auto|tvs motors)\b/i, kind: 'authorized_dealer', allowedCategories: [9] },
+  { name: 'Maruti / Hyundai / Tata / Mahindra', regex: /\b(maruti suzuki|hyundai|tata motors|mahindra)\b/i, kind: 'authorized_dealer', allowedCategories: [9] },
+  { name: 'Samsung / Vivo / Oppo / Realme / Jio / Airtel', regex: /\b(samsung plaza|vivo store|oppo store|realme store|jio store|airtel store)\b/i, kind: 'authorized_dealer', allowedCategories: [7] },
 ];
 
-export function detectOwnership(tags: Record<string, string>, name: string): OwnershipInfo {
+export function buildManualOwnership(
+  type: OwnershipInfo['type'],
+  matchedBrand?: string
+): OwnershipInfo {
+  if (type === 'franchise_chain') {
+    return {
+      type: 'franchise_chain',
+      label: 'Likely Franchise / Chain',
+      confidence: 'high',
+      matchedBrand: matchedBrand || undefined,
+      reason: 'Manually marked as Franchise / Chain',
+      decisionMakerNote:
+        'Confirm whether this outlet owner has permission for local WhatsApp/web campaigns or if approvals go through regional/HQ marketing.',
+      source: 'manual',
+      manualOverride: true,
+    };
+  }
+  if (type === 'authorized_dealer') {
+    return {
+      type: 'authorized_dealer',
+      label: 'Local Dealer (Brand Partner)',
+      confidence: 'high',
+      matchedBrand: matchedBrand || undefined,
+      reason: 'Manually marked as Local Dealer (Brand Partner)',
+      decisionMakerNote:
+        'Usually independently owned — owner typically has full authority to run local website, catalog, and WhatsApp lead automation.',
+      source: 'manual',
+      manualOverride: true,
+    };
+  }
+  return {
+    type: 'independent',
+    label: 'Independent Local SMB',
+    confidence: 'high',
+    reason: 'Manually verified as Independent Local SMB',
+    decisionMakerNote:
+      'Direct owner decision-making — ideal fit for Biosphere Custom Website, WhatsApp AI, and workflow setup.',
+    source: 'manual',
+    manualOverride: true,
+  };
+}
+
+export function detectOwnership(
+  tags: Record<string, string>,
+  name: string,
+  categoryId?: number
+): OwnershipInfo {
   const osmBrand = (tags.brand || tags['brand:en'] || '').trim();
   const hasBrandWikidata = Boolean(tags['brand:wikidata'] || tags['operator:wikidata']);
   const operator = (tags.operator || '').trim();
 
-  // Check explicit franchise/chain brands first
+  // 1. Check strict category-guarded brand signage rules
   for (const rule of FRANCHISE_BRANDS) {
+    if (
+      categoryId !== undefined &&
+      rule.allowedCategories &&
+      !rule.allowedCategories.includes(categoryId)
+    ) {
+      continue;
+    }
+
     if (rule.regex.test(name) || (osmBrand && rule.regex.test(osmBrand))) {
       if (rule.kind === 'franchise_chain') {
         return {
@@ -99,9 +167,10 @@ export function detectOwnership(tags: Record<string, string>, name: string): Own
           label: 'Likely Franchise / Chain',
           confidence: 'high',
           matchedBrand: rule.name,
-          reason: `Matched known chain/franchise brand "${rule.name}"`,
+          reason: `Matched verified chain/franchise brand "${rule.name}"`,
           decisionMakerNote:
             'Confirm whether this outlet owner has permission for local WhatsApp/web campaigns or if approvals go through regional/HQ marketing.',
+          source: 'rules',
         };
       }
       return {
@@ -112,44 +181,37 @@ export function detectOwnership(tags: Record<string, string>, name: string): Own
         reason: `Local business carrying/representing "${rule.name}"`,
         decisionMakerNote:
           'Usually independently owned — owner typically has full authority to run local website, catalog, and WhatsApp lead automation.',
+        source: 'rules',
       };
     }
   }
 
-  // OSM brand / wikidata tag indicates a chain or franchise
-  if (hasBrandWikidata || (osmBrand && osmBrand.toLowerCase() !== name.toLowerCase())) {
-    const labelBrand = osmBrand || operator || 'Branded network';
+  // 2. Official OSM brand:wikidata / operator:wikidata tag (only when paired with a brand/operator label)
+  if (hasBrandWikidata && (osmBrand || operator)) {
+    const labelBrand = osmBrand || operator;
     return {
       type: 'franchise_chain',
       label: 'Likely Franchise / Chain',
-      confidence: hasBrandWikidata ? 'high' : 'medium',
+      confidence: 'high',
       matchedBrand: labelBrand,
-      reason: hasBrandWikidata
-        ? `OSM brand:wikidata tag present (${labelBrand})`
-        : `OSM brand tag differs from shop name (${labelBrand})`,
+      reason: `Verified OSM wikidata brand tag (${labelBrand})`,
       decisionMakerNote:
         'Verify whether this is a corporate branch or an independent franchisee before pitching custom branding.',
+      source: 'rules',
     };
   }
 
-  if (/\b(franchise|outlet|branch|pvt\.?\s*ltd|limited)\b/i.test(name)) {
-    return {
-      type: 'franchise_chain',
-      label: 'Possible Franchise / Multi-Branch',
-      confidence: 'low',
-      reason: 'Name suggests a branch, franchise, or corporate entity',
-      decisionMakerNote:
-        'Ask for the branch manager or owner first to confirm local marketing decision authority.',
-    };
-  }
-
+  // Note: Generic words like "Pvt Ltd", "Limited", "Outlet", "Branch", "Franchise"
+  // and loose OSM brand= tags WITHOUT wikidata/known brand match are intentionally NOT flagged
+  // to avoid false positives on independent local family businesses.
   return {
     type: 'independent',
     label: 'Independent Local SMB',
     confidence: 'high',
-    reason: 'No franchise/chain brand markers found on OSM tags or name',
+    reason: 'No verified franchise/chain brand signage or wikidata marker found',
     decisionMakerNote:
       'Direct owner decision-making — ideal fit for Biosphere Custom Website, WhatsApp AI, and workflow setup.',
+    source: 'rules',
   };
 }
 

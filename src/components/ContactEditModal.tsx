@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ContactPatch } from '../pipeline/contactEnricher';
-import type { AuditLead } from '../types/audit';
+import type { AuditLead, OwnershipType } from '../types/audit';
 
 interface ContactEditModalProps {
   lead: AuditLead | null;
@@ -24,6 +24,9 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
   const [facebook, setFacebook] = useState(lead.socials.facebook ?? '');
   const [openingHours, setOpeningHours] = useState(lead.openingHours ?? '');
   const [ownerName, setOwnerName] = useState(lead.ownerName ?? '');
+  const [ownershipType, setOwnershipType] = useState<OwnershipType>(
+    lead.ownership?.type ?? 'independent'
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -57,13 +60,14 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
             facebook,
             openingHours,
             ownerName,
+            ownershipType,
           });
           onClose();
         }}
       >
         <div className="modal-header">
           <div>
-            <h3 id="contact-edit-title">Edit Contact Info</h3>
+            <h3 id="contact-edit-title">Edit Contact &amp; Ownership</h3>
             <div style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>{lead.name}</div>
           </div>
           <button type="button" className="btn-icon" onClick={onClose} aria-label="Close">
@@ -75,6 +79,22 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
           className="modal-body"
           style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}
         >
+          <div className="control-field" style={{ gridColumn: '1 / -1' }}>
+            <label htmlFor="edit-ownership" className="control-label">
+              Ownership Status (Manual Override)
+            </label>
+            <select
+              id="edit-ownership"
+              className="select-input"
+              value={ownershipType}
+              onChange={(e) => setOwnershipType(e.target.value as OwnershipType)}
+            >
+              <option value="independent">Independent Local SMB</option>
+              <option value="authorized_dealer">Local Dealer (Brand Partner)</option>
+              <option value="franchise_chain">Likely Franchise / Chain</option>
+            </select>
+          </div>
+
           <div className="control-field">
             <label htmlFor="edit-phone" className="control-label">
               Phone Number
@@ -189,9 +209,9 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
         </div>
 
         <p className="modal-note">
-          Saving updates clickable <strong>Call</strong>, <strong>WhatsApp</strong>, and{' '}
-          <strong>Email</strong> buttons, KPI counts, Master PDF report, and JSON/CSV backups
-          immediately in <code>localStorage</code>.
+          Saving updates ownership status (locked across re-runs), clickable <strong>Call</strong>,{' '}
+          <strong>WhatsApp</strong>, and <strong>Email</strong> buttons, Master PDF report, and
+          JSON/CSV backups immediately in <code>localStorage</code>.
         </p>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>

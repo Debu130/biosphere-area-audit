@@ -499,7 +499,7 @@ export function runStageAC(
     }
 
     const classification = classifyBusiness(tags, name);
-    const ownership = detectOwnership(tags, name);
+    const ownership = detectOwnership(tags, name, classification.categoryId);
     const digitalSignals = computeDigitalSignals(website, socials, phone, email, openingHours);
 
     keptLeads.push({

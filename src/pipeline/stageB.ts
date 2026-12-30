@@ -21,7 +21,7 @@ interface LlmShopOutput {
 
 function buildPrompt(batch: AuditLead[], areaName: string, canVisitShop = true): string {
   const shopPayload = batch.map((s) => {
-    const ownership = s.ownership ?? detectOwnership(s.rawTags, s.name);
+    const ownership = s.ownership ?? detectOwnership(s.rawTags, s.name, s.categoryId);
     return {
       id: s.id,
       name: s.name,
@@ -262,7 +262,7 @@ export function buildOfflineDraftSolution(lead: AuditLead, canVisitShop = true):
     deliverables.push('Google Maps Profile Optimization & Review Capture Workflow');
   }
 
-  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name, lead.categoryId);
   const pitchHook =
     ownership.type === 'franchise_chain'
       ? `Hi ${lead.name} team — we mapped local ${lead.subcategory.toLowerCase()} listings nearby. Does this outlet manage local WhatsApp inquiries & web presence directly? Happy to share a brief 1-page audit.`
@@ -337,7 +337,7 @@ function normalizeLlmOutput(
       ? item.tier
       : cat.pricingBand.tier;
 
-  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+  const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name, lead.categoryId);
   const pitchHook =
     item.pitchHook?.trim() ||
     `Hello ${lead.name} team — Biosphere prepared a quick digital growth blueprint tailored for ${lead.subcategory.toLowerCase()} businesses in your area.`;

@@ -137,8 +137,11 @@ export function runStageBC(
       return r.cleaned;
     });
 
-    // Franchise / ownership check
-    const ownership = lead.ownership ?? detectOwnership(lead.rawTags, lead.name);
+    // Franchise / ownership check (preserve manual override or AI-verified result; re-run strict rules otherwise)
+    const ownership =
+      lead.ownership?.manualOverride || lead.ownership?.source === 'gemini_search'
+        ? lead.ownership
+        : detectOwnership(lead.rawTags, lead.name, lead.categoryId);
     if (ownership.type === 'franchise_chain') {
       franchisesCount++;
       notes.push(

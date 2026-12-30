@@ -43,6 +43,9 @@ interface LeadExplorerProps {
 type QuickFilter =
   | 'all'
   | 'bc_approved'
+  | 'independent_only'
+  | 'franchises_only'
+  | 'hide_franchises'
   | 'has_phone'
   | 'missing_contact'
   | 'no_website'
@@ -70,6 +73,11 @@ export function LeadExplorer({
 
   const missingContactCount = useMemo(
     () => leads.filter((l) => !l.phone && !l.email && !l.socials.whatsapp).length,
+    [leads]
+  );
+
+  const franchiseCount = useMemo(
+    () => leads.filter((l) => l.ownership?.type === 'franchise_chain').length,
     [leads]
   );
 
@@ -122,6 +130,10 @@ export function LeadExplorer({
     return leads.filter((lead) => {
       if (selectedCategory !== 'all' && lead.categoryId !== selectedCategory) return false;
       if (quickFilter === 'bc_approved' && lead.status !== 'B_C_APPROVED') return false;
+      if (quickFilter === 'independent_only' && lead.ownership?.type === 'franchise_chain') return false;
+      if (quickFilter === 'independent_only' && lead.ownership?.type === 'authorized_dealer') return false;
+      if (quickFilter === 'franchises_only' && lead.ownership?.type !== 'franchise_chain') return false;
+      if (quickFilter === 'hide_franchises' && lead.ownership?.type === 'franchise_chain') return false;
       if (quickFilter === 'no_website' && lead.digitalSignals.hasStandaloneWebsite) return false;
       if (quickFilter === 'no_whatsapp' && lead.digitalSignals.hasWhatsApp) return false;
       if (quickFilter === 'has_phone' && !lead.digitalSignals.hasPhone) return false;
@@ -249,6 +261,9 @@ export function LeadExplorer({
               [
                 ['all', 'All'],
                 ['bc_approved', 'Verified'],
+                ['independent_only', 'Independent'],
+                ['hide_franchises', 'Hide franchises'],
+                ['franchises_only', `Franchises (${franchiseCount})`],
                 ['has_phone', 'Has phone'],
                 ['missing_contact', `Missing contact (${missingContactCount})`],
                 ['no_website', 'No website'],

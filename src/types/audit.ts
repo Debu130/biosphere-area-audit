@@ -154,6 +154,8 @@ export interface OwnershipInfo {
   matchedBrand?: string;
   reason: string;
   decisionMakerNote: string;
+  source?: 'rules' | 'gemini_search' | 'manual';
+  manualOverride?: boolean;
 }
 
 export interface ConnectChannel {
