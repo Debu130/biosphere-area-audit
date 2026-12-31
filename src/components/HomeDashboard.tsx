@@ -122,8 +122,10 @@ export const HomeDashboard = memo(function HomeDashboard({
         />
         <h1 className="hero-title">Audit any local market</h1>
         <p className="hero-sub">
-          4 independent AI steps — <strong>A</strong>, <strong>A-C</strong>, <strong>B</strong>,
-          and <strong>B-C</strong> — each with its own API key, plus saved audit &amp; PDF tracking.
+          4 independent AI steps — <strong>A</strong>,{' '}
+          <strong style={{ whiteSpace: 'nowrap' }}>A-C</strong>, <strong>B</strong>, and{' '}
+          <strong style={{ whiteSpace: 'nowrap' }}>B-C</strong> — each with its own API key, plus
+          saved audit &amp; PDF tracking.
         </p>
 
         <form

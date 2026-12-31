@@ -281,7 +281,7 @@ export const MasterPdfReport = memo(function MasterPdfReport({
                 {String(cat.id).padStart(2, '0')}. {cat.name}
               </h2>
               <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                {list.length} business{list.length === 1 ? '' : 'es'}
+                {`${list.length} ${list.length === 1 ? 'business' : 'businesses'}`}
                 {catSetup > 0 ? ` · ${formatInr(catSetup)} setup potential` : ''}
               </span>
             </div>

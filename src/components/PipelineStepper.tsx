@@ -128,8 +128,8 @@ export const PipelineStepper = memo(function PipelineStepper({
             <button
               id="btn-run-stage-b-offline"
               type="button"
-              className="btn btn-ghost btn-sm step-action-btn"
-              style={{ padding: '0 9px' }}
+              className="btn btn-outline btn-sm step-action-btn"
+              style={{ padding: '0 11px', flex: '0 0 auto' }}
               disabled={isRunning || !hasLeads}
               onClick={() => onRunStageB(true)}
               title="Draft Stage B with offline rules"

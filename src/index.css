@@ -3513,6 +3513,172 @@ button.hero-cap-item:hover {
   }
 }
 
+/* ==========================================================================
+   v1.15.0 Smoothness, Visual Hierarchy & Roughness-Elimination Polish
+   Zero backdrop-filter/mask-image; 100% GPU-light & mobile-friendly.
+   ========================================================================== */
+@media screen {
+  /* 1. Never stretch neighboring collapsed cards when one expands */
+  .leads-grid {
+    align-items: start;
+  }
+
+  /* 2. Always stack modals & bottom sheets above sticky top-bar (z-index: 40) */
+  .modal-backdrop {
+    z-index: 140 !important;
+  }
+
+  /* 3. Prevent Saved-Audit metric collision (e.g., Rs.3,03,000 touching PDFs 0) */
+  .history-stats-row {
+    gap: 10px 16px;
+  }
+
+  @media (max-width: 1080px) {
+    .history-stats-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+  }
+
+  /* 4. Keep Quota ref limit & Reset button cleanly on a single line */
+  .quota-controls-row {
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* 5. Fit ALL 4 segmented workspace tabs cleanly inside 390px mobile without clipping */
+  @media (max-width: 480px) {
+    .workspace-bar .segmented {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 2px;
+    }
+
+    .workspace-bar .seg-btn {
+      padding: 0 4px;
+      font-size: 0.74rem;
+      gap: 3px;
+      justify-content: center;
+      min-height: 36px;
+    }
+
+    .workspace-bar .seg-btn svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+    }
+
+    .workspace-bar .seg-count {
+      font-size: 0.65rem;
+    }
+  }
+
+  /* 6. Table view Estimate column never strands '+' on its own line */
+  .data-table td.mono,
+  .data-table .lead-price {
+    white-space: nowrap;
+  }
+
+  /* 7. Polished color-coded stage pills in Execution Logs */
+  .log-entry {
+    border-left: 3px solid transparent;
+    padding-left: 10px;
+    border-radius: 6px;
+    transition: background-color 0.14s ease;
+  }
+
+  .log-entry.success {
+    border-left-color: #16a34a;
+  }
+
+  .log-entry.warn {
+    border-left-color: #d97706;
+  }
+
+  .log-entry.error {
+    border-left-color: #dc2626;
+  }
+
+  .log-entry.info {
+    border-left-color: #2563eb;
+  }
+
+  .log-stage {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    background: var(--bg-tonal);
+    color: var(--ink-secondary);
+  }
+
+  .log-stage.stage-a {
+    background: #dbeafe;
+    color: #1d4ed8;
+  }
+
+  .log-stage.stage-ac {
+    background: #ede9fe;
+    color: #6d28d9;
+  }
+
+  .log-stage.stage-b {
+    background: #dcfce7;
+    color: #15803d;
+  }
+
+  .log-stage.stage-bc {
+    background: #ccfbf1;
+    color: #0f766e;
+  }
+
+  .log-stage.stage-pdf {
+    background: #fef3c7;
+    color: #b45309;
+  }
+
+  .log-stage.stage-sys {
+    background: #e2e8f0;
+    color: #334155;
+  }
+
+  /* 8. Subtle executive accent on highlighted KPI values */
+  .kpi-cell {
+    position: relative;
+  }
+
+  .kpi-value.accent {
+    color: var(--brand);
+  }
+
+  /* 9. Visible slim horizontal scrollbar on mobile PDF tables */
+  @media (max-width: 760px) {
+    .pdf-table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      padding-bottom: 6px;
+    }
+
+    .pdf-table-wrap::-webkit-scrollbar {
+      height: 5px;
+    }
+
+    .pdf-table-wrap::-webkit-scrollbar-thumb {
+      background: rgba(11, 87, 208, 0.25);
+      border-radius: 999px;
+    }
+  }
+}
+
+
 
 
 

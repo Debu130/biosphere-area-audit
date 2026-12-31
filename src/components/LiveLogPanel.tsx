@@ -31,7 +31,7 @@ export function LiveLogPanel({ logs, onClear }: LiveLogPanelProps) {
           logs.map((entry) => (
             <div key={entry.id} className={`log-entry ${entry.level}`}>
               <span className="log-time">{entry.timestamp}</span>
-              <span className="log-stage">[{entry.stage}]</span>
+              <span className={`log-stage stage-${entry.stage.toLowerCase()}`}>{entry.stage}</span>
               <span className="log-msg">{entry.message}</span>
             </div>
           ))

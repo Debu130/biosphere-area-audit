@@ -92,11 +92,16 @@ function InnerSettingsModal({
   void quotaVersion;
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [onClose]);
 
   const current = settings.stepConfigs[activeStep];
@@ -417,11 +422,12 @@ function InnerSettingsModal({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 4 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 6 }}>
             <button
               id="btn-apply-key-all"
               type="button"
               className="btn btn-tonal btn-sm"
+              style={{ minHeight: 40 }}
               disabled={!current.apiKey.trim()}
               onClick={() => onApplyConfigToAllSteps(current)}
             >
@@ -429,7 +435,7 @@ function InnerSettingsModal({
               <span>Use Step {info.code} key for all 4 steps</span>
             </button>
 
-            <button type="button" className="btn btn-primary" onClick={onClose}>
+            <button type="button" className="btn btn-primary" style={{ minHeight: 40 }} onClick={onClose}>
               Done
             </button>
           </div>

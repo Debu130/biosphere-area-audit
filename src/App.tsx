@@ -299,7 +299,9 @@ export function App() {
     stepACConfig.provider === 'gemini' && Boolean(stepACConfig.apiKey.trim());
 
   const handleLoadSample = useCallback(() => {
-    const sample = createSampleCanningSession();
+    const rawSample = createSampleCanningSession();
+    const existingSample = loadAuditHistory().find((s) => s.isSampleData);
+    const sample = existingSample ? { ...rawSample, id: existingSample.id } : rawSample;
     sessionRef.current = sample;
     setSession(sample);
     saveSession(sample);
