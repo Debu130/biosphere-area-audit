@@ -40,20 +40,41 @@ function createEmptyRecord(provider: LLMProvider, model: string): StepQuotaRecor
   };
 }
 
-type QuotaStore = Partial<Record<CoreStepId, StepQuotaRecord>>;
+type QuotaStore = Partial<Record<string, StepQuotaRecord>>;
+
+let cachedStore: QuotaStore | null = null;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === QUOTA_KEY || e.key === null) {
+      cachedStore = null;
+    }
+  });
+}
+
+function makeQuotaKey(step: CoreStepId, provider: LLMProvider): string {
+  return `${step}:${provider}`;
+}
 
 function readStore(): QuotaStore {
+  if (cachedStore !== null) return cachedStore;
   try {
     const raw = localStorage.getItem(QUOTA_KEY);
-    if (!raw) return {};
+    if (!raw) {
+      cachedStore = {};
+      return cachedStore;
+    }
     const parsed = JSON.parse(raw) as QuotaStore;
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    cachedStore = parsed && typeof parsed === 'object' ? parsed : {};
+    return cachedStore;
   } catch {
-    return {};
+    cachedStore = {};
+    return cachedStore;
   }
 }
 
 function writeStore(store: QuotaStore): void {
+  cachedStore = store;
   try {
     localStorage.setItem(QUOTA_KEY, JSON.stringify(store));
     window.dispatchEvent(new CustomEvent(QUOTA_UPDATED_EVENT));
@@ -68,7 +89,7 @@ export function getStepQuotaRecord(
 ): StepQuotaRecord {
   const store = readStore();
   const today = getTodayKey();
-  const existing = store[step];
+  const existing = store[makeQuotaKey(step, config.provider)];
   if (!existing) {
     return createEmptyRecord(config.provider, config.model);
   }
@@ -97,7 +118,8 @@ export function recordApiUsage(
 ): StepQuotaRecord {
   const store = readStore();
   const today = getTodayKey();
-  const prev = store[step];
+  const key = makeQuotaKey(step, provider);
+  const prev = store[key];
   const base: StepQuotaRecord =
     prev && prev.dateKey === today
       ? prev
@@ -129,7 +151,7 @@ export function recordApiUsage(
     }
   }
 
-  store[step] = next;
+  store[key] = next;
   writeStore(store);
   return next;
 }
@@ -141,7 +163,7 @@ export function setStepDailyLimit(
 ): void {
   const store = readStore();
   const current = getStepQuotaRecord(step, config);
-  store[step] = {
+  store[makeQuotaKey(step, config.provider)] = {
     ...current,
     dailyLimit: Math.max(10, Math.round(limit)),
   };
@@ -150,7 +172,7 @@ export function setStepDailyLimit(
 
 export function resetStepQuota(step: CoreStepId, config: StepApiConfig): void {
   const store = readStore();
-  store[step] = createEmptyRecord(config.provider, config.model);
+  store[makeQuotaKey(step, config.provider)] = createEmptyRecord(config.provider, config.model);
   writeStore(store);
 }
 

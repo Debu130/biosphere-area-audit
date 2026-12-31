@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { formatInr } from '../data/taxonomy';
 import type {
   AppSettings,
@@ -58,7 +58,7 @@ function formatDateTime(iso: string): string {
   }
 }
 
-export function HomeDashboard({
+export const HomeDashboard = memo(function HomeDashboard({
   areaQuery,
   onAreaQueryChange,
   settings,
@@ -88,6 +88,14 @@ export function HomeDashboard({
     if (!q) return auditHistory;
     return auditHistory.filter((s) => s.areaQuery.toLowerCase().includes(q));
   }, [auditHistory, historyFilter]);
+
+  const sessionById = useMemo(() => {
+    const map = new Map<string, AuditSession>();
+    for (const s of auditHistory) {
+      map.set(s.id, s);
+    }
+    return map;
+  }, [auditHistory]);
 
   const pdfCountBySession = useMemo(() => {
     const map: Record<string, number> = {};
@@ -457,7 +465,7 @@ export function HomeDashboard({
               </thead>
               <tbody>
                 {pdfHistory.map((rec) => {
-                  const matchingSession = auditHistory.find((s) => s.id === rec.sessionId);
+                  const matchingSession = sessionById.get(rec.sessionId);
                   return (
                     <tr key={rec.id}>
                       <td>
@@ -510,4 +518,4 @@ export function HomeDashboard({
       </section>
     </div>
   );
-}
+});

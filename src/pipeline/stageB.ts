@@ -525,10 +525,14 @@ export async function runStageB(
       for (let j = 0; j < slice.length; j++) {
         const idx = slice[j];
         const lead = leads[idx];
-        const matched = parsedMap.get(lead.id) ?? [...parsedMap.values()][j];
+        const matched =
+          parsedMap.get(lead.id) ??
+          (parsedMap.size === slice.length ? [...parsedMap.values()][j] : undefined);
         leads[idx] = {
           ...lead,
-          solution: normalizeLlmOutput(matched, lead, options.provider, options.model, canVisitShop),
+          solution: matched
+            ? normalizeLlmOutput(matched, lead, options.provider, options.model, canVisitShop)
+            : buildOfflineDraftSolution(lead, canVisitShop),
           status: 'B_ARCHITECTED',
         };
       }

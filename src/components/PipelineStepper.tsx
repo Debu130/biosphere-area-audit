@@ -9,6 +9,7 @@ import {
   Play,
   Sparkles,
 } from 'lucide-react';
+import { memo } from 'react';
 import type {
   AppSettings,
   AuditStats,
@@ -59,7 +60,7 @@ function renderStatusIcon(status: StageState['status'], code: string) {
   }
 }
 
-export function PipelineStepper({
+export const PipelineStepper = memo(function PipelineStepper({
   stageStates,
   stats,
   settings,
@@ -261,4 +262,4 @@ export function PipelineStepper({
       </div>
     </section>
   );
-}
+});

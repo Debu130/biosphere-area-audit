@@ -183,8 +183,9 @@ export function runStageBC(
     // In remote-only mode, strip walk-in wording so outreach stays 100% remote
     if (remoteOnly && verifiedHowToConnect) {
       for (const rule of WALK_IN_PATTERNS) {
-        if (rule.regex.test(verifiedHowToConnect)) {
-          verifiedHowToConnect = verifiedHowToConnect.replace(rule.regex, rule.replacement);
+        const next = verifiedHowToConnect.replace(rule.regex, rule.replacement);
+        if (next !== verifiedHowToConnect) {
+          verifiedHowToConnect = next;
           fixesApplied.push(`Refined for remote-only outreach (removed ${rule.label})`);
         }
       }

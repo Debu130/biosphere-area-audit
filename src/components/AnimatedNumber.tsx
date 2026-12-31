@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 interface AnimatedNumberProps {
   value: number;
@@ -6,13 +6,16 @@ interface AnimatedNumberProps {
   durationMs?: number;
 }
 
-export function AnimatedNumber({
+const defaultFormatter = (n: number) => Math.round(n).toLocaleString('en-IN');
+
+export const AnimatedNumber = memo(function AnimatedNumber({
   value,
-  formatter = (n) => Math.round(n).toLocaleString('en-IN'),
+  formatter = defaultFormatter,
   durationMs = 680,
 }: AnimatedNumberProps) {
   const [displayValue, setDisplayValue] = useState(value);
   const prevRef = useRef(0);
+  const lastFormattedRef = useRef<string>(formatter(value));
 
   useEffect(() => {
     const prefersReduced =
@@ -21,6 +24,7 @@ export function AnimatedNumber({
 
     if (prefersReduced) {
       prevRef.current = value;
+      lastFormattedRef.current = formatter(value);
       const t = window.setTimeout(() => setDisplayValue(value), 0);
       return () => window.clearTimeout(t);
     }
@@ -37,8 +41,13 @@ export function AnimatedNumber({
       const progress = Math.min(1, elapsed / durationMs);
       // Smooth Material 3 emphasized decelerate curve approximation
       const eased = 1 - Math.pow(1 - progress, 3.2);
-      const current = from + (to - from) * eased;
-      setDisplayValue(progress >= 1 ? to : current);
+      const current = progress >= 1 ? to : from + (to - from) * eased;
+      const rounded = Math.round(current);
+      const formatted = formatter(rounded);
+      if (progress >= 1 || formatted !== lastFormattedRef.current) {
+        lastFormattedRef.current = formatted;
+        setDisplayValue(progress >= 1 ? to : rounded);
+      }
       if (progress < 1) {
         rafId = requestAnimationFrame(tick);
       } else {
@@ -48,7 +57,7 @@ export function AnimatedNumber({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [value, durationMs]);
+  }, [value, durationMs, formatter]);
 
   return <>{formatter(displayValue)}</>;
-}
+});

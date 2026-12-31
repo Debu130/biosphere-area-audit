@@ -6,6 +6,7 @@ import {
   Search,
   Square,
 } from 'lucide-react';
+import { memo } from 'react';
 import type { AppSettings, ScanRadiusOption } from '../types/audit';
 import { countConfiguredStepKeys } from '../utils/storage';
 
@@ -24,7 +25,7 @@ interface TopControlBarProps {
   onGoHome: () => void;
 }
 
-export function TopControlBar({
+export const TopControlBar = memo(function TopControlBar({
   areaQuery,
   onAreaQueryChange,
   settings,
@@ -161,4 +162,4 @@ export function TopControlBar({
       <div className={`top-aurora-ribbon ${isRunning ? 'active' : ''}`} aria-hidden="true" />
     </header>
   );
-}
+});

@@ -54,6 +54,27 @@ const STEP_INFO: Record<
   },
 };
 
+const PROVIDER_KEYS_STORAGE_KEY = 'biosphere_provider_keys_v1';
+
+function readProviderKeyCache(): Partial<Record<string, string>> {
+  try {
+    const raw = localStorage.getItem(PROVIDER_KEYS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<Record<string, string>>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeProviderKeyCache(cache: Partial<Record<string, string>>): void {
+  try {
+    localStorage.setItem(PROVIDER_KEYS_STORAGE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function InnerSettingsModal({
   initialStep,
   settings,
@@ -64,7 +85,9 @@ function InnerSettingsModal({
 }: Omit<SettingsModalProps, 'open'>) {
   const [activeStep, setActiveStep] = useState<CoreStepId>(initialStep);
   const [showKey, setShowKey] = useState(false);
-  const [providerKeyCache, setProviderKeyCache] = useState<Partial<Record<string, string>>>({});
+  const [providerKeyCache, setProviderKeyCache] = useState<Partial<Record<string, string>>>(() =>
+    readProviderKeyCache()
+  );
   const quotaVersion = useQuotaVersion();
   void quotaVersion;
 
@@ -85,15 +108,26 @@ function InnerSettingsModal({
       ? 'https://aistudio.google.com/apikey'
       : 'https://console.groq.com/keys';
 
+  const persistCachedKey = (step: CoreStepId, provider: LLMProvider, key: string) => {
+    const cacheId = `${step}:${provider}`;
+    setProviderKeyCache((prev) => {
+      const next = { ...prev, [cacheId]: key };
+      writeProviderKeyCache(next);
+      return next;
+    });
+  };
+
   const handleProviderChange = (provider: LLMProvider) => {
     if (provider === current.provider) return;
     const prevKeyId = `${activeStep}:${current.provider}`;
     const nextKeyId = `${activeStep}:${provider}`;
-    setProviderKeyCache((prev) => ({
-      ...prev,
+    const nextCache = {
+      ...providerKeyCache,
       [prevKeyId]: current.apiKey,
-    }));
-    const restoredKey = providerKeyCache[nextKeyId] ?? '';
+    };
+    setProviderKeyCache(nextCache);
+    writeProviderKeyCache(nextCache);
+    const restoredKey = nextCache[nextKeyId] ?? '';
     onUpdateStepConfig(activeStep, {
       provider,
       model: defaultModelForProvider(provider),
@@ -300,7 +334,11 @@ function InnerSettingsModal({
                 className="text-input has-right-btn mono"
                 placeholder={current.provider === 'gemini' ? 'AIza...' : 'gsk_...'}
                 value={current.apiKey}
-                onChange={(e) => onUpdateStepConfig(activeStep, { apiKey: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  persistCachedKey(activeStep, current.provider, val);
+                  onUpdateStepConfig(activeStep, { apiKey: val });
+                }}
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -317,7 +355,10 @@ function InnerSettingsModal({
                   <button
                     type="button"
                     className="input-mini-btn"
-                    onClick={() => onUpdateStepConfig(activeStep, { apiKey: '' })}
+                    onClick={() => {
+                      persistCachedKey(activeStep, current.provider, '');
+                      onUpdateStepConfig(activeStep, { apiKey: '' });
+                    }}
                     aria-label="Clear saved API key"
                   >
                     <Trash2 size={15} />

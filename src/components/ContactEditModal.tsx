@@ -50,7 +50,8 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
         className="modal-card modal-card-md"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(lead.id, {
+          const initialOwnership: OwnershipType = lead.ownership?.type ?? 'independent';
+          const patch: ContactPatch = {
             phone,
             whatsapp,
             email,
@@ -59,8 +60,11 @@ function ContactEditForm({ lead, onSave, onClose }: InnerFormProps) {
             facebook,
             openingHours,
             ownerName,
-            ownershipType,
-          });
+          };
+          if (ownershipType !== initialOwnership) {
+            patch.ownershipType = ownershipType;
+          }
+          onSave(lead.id, patch);
           onClose();
         }}
       >

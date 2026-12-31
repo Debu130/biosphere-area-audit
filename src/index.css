@@ -83,9 +83,8 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
-  scroll-behavior: smooth;
   overscroll-behavior-y: contain;
-  text-rendering: optimizeLegibility;
+  text-rendering: auto;
   overflow-x: clip;
 }
 
@@ -183,9 +182,7 @@ select:focus-visible {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: saturate(140%) blur(10px);
-  -webkit-backdrop-filter: saturate(140%) blur(10px);
+  background: rgba(255, 255, 255, 0.98);
   border-bottom: 1px solid var(--line-subtle);
   padding-top: env(safe-area-inset-top);
 }
@@ -255,7 +252,7 @@ select:focus-visible {
   border-radius: var(--r-pill);
   padding: 4px 5px 4px 14px;
   min-height: 46px;
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .top-search-form:focus-within {
@@ -453,7 +450,7 @@ select:focus-visible {
   color: var(--ink-primary);
   font-size: 0.9rem;
   outline: none;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  transition: border-color 0.14s ease;
 }
 
 .text-input:focus,
@@ -534,7 +531,7 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .seg-btn.active {
@@ -849,11 +846,9 @@ select:focus-visible {
   gap: 6px;
   overflow-x: auto;
   padding-bottom: 4px;
-  padding-right: 28px;
+  padding-right: 12px;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
 }
 
 .category-strip::-webkit-scrollbar {
@@ -884,12 +879,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.lead-card:hover {
-  border-color: var(--line-default);
-  box-shadow: var(--elev-2);
+  transition: border-color 0.15s ease, transform var(--dur-med) var(--ease-out-expo);
 }
 
 .lead-head {
@@ -1945,7 +1935,7 @@ button.hero-cap-item:hover {
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  transition: background 0.14s ease, box-shadow 0.14s ease;
+  transition: background 0.14s ease;
 }
 
 .step-key-tab:hover {
@@ -2083,53 +2073,48 @@ button.hero-cap-item:hover {
 .intro-dot-grid {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(rgba(168, 199, 250, 0.14) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.72) 0%, transparent 72%);
-  -webkit-mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.72) 0%, transparent 72%);
+  background-image: radial-gradient(rgba(168, 199, 250, 0.1) 1px, transparent 1px);
+  background-size: 32px 32px;
   pointer-events: none;
   opacity: 0;
-  animation: introGridFade 0.6s ease-out 0.05s forwards;
+  animation: introGridFade 0.5s ease-out 0.05s forwards;
 }
 
 @keyframes introGridFade {
   to {
-    opacity: 1;
+    opacity: 0.7;
   }
 }
 
 .intro-aurora {
   position: absolute;
-  width: 640px;
-  height: 640px;
+  width: 380px;
+  height: 380px;
   border-radius: 50%;
-  opacity: 0.42;
+  opacity: 0.36;
   pointer-events: none;
-  will-change: transform;
 }
 
 .intro-aurora-1 {
   background: radial-gradient(
     circle,
-    rgba(37, 99, 235, 0.45) 0%,
-    rgba(37, 99, 235, 0.16) 38%,
-    transparent 70%
+    rgba(37, 99, 235, 0.42) 0%,
+    rgba(37, 99, 235, 0.12) 45%,
+    transparent 72%
   );
-  top: -190px;
-  left: -140px;
-  animation: auroraDriftA 4.8s ease-in-out infinite alternate;
+  top: -120px;
+  left: -100px;
 }
 
 .intro-aurora-2 {
   background: radial-gradient(
     circle,
-    rgba(16, 185, 129, 0.36) 0%,
-    rgba(16, 185, 129, 0.12) 40%,
-    transparent 70%
+    rgba(16, 185, 129, 0.34) 0%,
+    rgba(16, 185, 129, 0.1) 45%,
+    transparent 72%
   );
-  bottom: -200px;
-  right: -140px;
-  animation: auroraDriftB 5.2s ease-in-out infinite alternate;
+  bottom: -130px;
+  right: -100px;
 }
 
 @keyframes auroraDriftA {
@@ -2417,35 +2402,35 @@ button.hero-cap-item:hover {
 }
 
 .view-enter {
-  animation: m3FadeUp var(--dur-med) var(--ease-out-expo) both;
+  animation: m3FadeUp var(--dur-med) var(--ease-out-expo) backwards;
 }
 
 .tab-panel-enter {
-  animation: m3FadeUp var(--dur-med) var(--ease-out-expo) both;
+  animation: m3FadeUp var(--dur-med) var(--ease-out-expo) backwards;
 }
 
 .hero-empty > img {
-  animation: m3FadeUp 0.42s var(--ease-out-expo) 0.02s both;
+  animation: m3FadeUp 0.42s var(--ease-out-expo) 0.02s backwards;
 }
 
 .hero-empty > .hero-title {
-  animation: m3FadeUp 0.44s var(--ease-out-expo) 0.06s both;
+  animation: m3FadeUp 0.44s var(--ease-out-expo) 0.06s backwards;
 }
 
 .hero-empty > .hero-sub {
-  animation: m3FadeUp 0.44s var(--ease-out-expo) 0.1s both;
+  animation: m3FadeUp 0.44s var(--ease-out-expo) 0.1s backwards;
 }
 
 .hero-empty > .hero-search-pill {
-  animation: m3FadeUp 0.46s var(--ease-out-expo) 0.14s both;
+  animation: m3FadeUp 0.46s var(--ease-out-expo) 0.14s backwards;
 }
 
 .hero-empty > .hero-quick-links {
-  animation: m3FadeUp 0.46s var(--ease-out-expo) 0.18s both;
+  animation: m3FadeUp 0.46s var(--ease-out-expo) 0.18s backwards;
 }
 
 .hero-caps-4 > .hero-cap-item {
-  animation: m3FadeUp 0.44s var(--ease-out-expo) both;
+  animation: m3FadeUp 0.44s var(--ease-out-expo) backwards;
 }
 
 .hero-caps-4 > .hero-cap-item:nth-child(1) { animation-delay: 0.2s; }
@@ -2454,18 +2439,13 @@ button.hero-cap-item:hover {
 .hero-caps-4 > .hero-cap-item:nth-child(4) { animation-delay: 0.32s; }
 
 .m3-steps-grid > .m3-step-card {
-  animation: m3FadeUp 0.38s var(--ease-out-expo) both;
+  animation: m3FadeUp 0.38s var(--ease-out-expo) backwards;
 }
 
 .m3-steps-grid > .m3-step-card:nth-child(1) { animation-delay: 0.03s; }
 .m3-steps-grid > .m3-step-card:nth-child(2) { animation-delay: 0.07s; }
 .m3-steps-grid > .m3-step-card:nth-child(3) { animation-delay: 0.11s; }
 .m3-steps-grid > .m3-step-card:nth-child(4) { animation-delay: 0.15s; }
-
-.m3-step-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--elev-2);
-}
 
 /* GPU-only Pulse Ring (::after scale + opacity instead of box-shadow) */
 .m3-step-card.running .m3-step-avatar::after {
@@ -2517,24 +2497,15 @@ button.hero-cap-item:hover {
 }
 
 .kpi-card {
-  animation: m3FadeUp 0.4s var(--ease-out-expo) 0.08s both;
+  animation: m3FadeUp 0.4s var(--ease-out-expo) 0.08s backwards;
 }
 
-.lead-card {
-  transition: transform var(--dur-med) var(--ease-out-expo),
-    border-color var(--dur-fast) ease,
-    box-shadow var(--dur-med) var(--ease-out-expo);
-  animation: m3FadeUp 0.34s var(--ease-out-expo) both;
-}
-
-.lead-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--brand-soft-hover);
-  box-shadow: var(--elev-2);
+.lead-card-anim {
+  animation: m3FadeUp 0.28s var(--ease-out-expo) backwards;
 }
 
 .expanded-details {
-  animation: m3ExpandIn 0.24s var(--ease-out-expo) both;
+  animation: m3ExpandIn 0.22s var(--ease-out-expo) backwards;
 }
 
 @keyframes m3ExpandIn {
@@ -2639,7 +2610,7 @@ button.hero-cap-item:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  animation: m3FadeUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+  animation: m3FadeUp 0.44s cubic-bezier(0.22, 1, 0.36, 1) 0.14s backwards;
 }
 
 .home-section-head {
@@ -2967,15 +2938,7 @@ button.hero-cap-item:hover {
 .hero-cap-item,
 .history-card {
   transition: transform var(--dur-med) var(--ease-out-expo),
-    box-shadow var(--dur-med) var(--ease-out-expo),
     border-color var(--dur-fast) ease;
-}
-
-.hero-cap-item:hover,
-.history-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(11, 87, 208, 0.08);
-  border-color: rgba(11, 87, 208, 0.26);
 }
 
 /* ==========================================================================
@@ -3125,13 +3088,16 @@ button.hero-cap-item:hover {
     white-space: nowrap;
   }
 
-  /* Crisp Material 3 card depth & subtle surface definition */
+  /* Crisp Material 3 border-first depth (single ultra-light shadow on outer surfaces only) */
   .surface-card,
   .home-section-card,
   .m3-step-card,
-  .history-card,
+  .history-card {
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
   .lead-card {
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.03);
+    box-shadow: none;
   }
 
   /* Only apply lift hovers on devices with a real pointer (no sticky hover on touch!) */
@@ -3141,8 +3107,7 @@ button.hero-cap-item:hover {
     .m3-step-card:hover,
     .lead-card:hover {
       transform: translateY(-2px);
-      box-shadow: 0 10px 26px rgba(11, 87, 208, 0.08);
-      border-color: rgba(11, 87, 208, 0.24);
+      border-color: rgba(11, 87, 208, 0.28);
     }
   }
 
@@ -3508,6 +3473,44 @@ button.hero-cap-item:hover {
 
 .brand-lockup[data-active='true'] .brand-title {
   color: var(--brand);
+}
+
+/* Progressive list footer button */
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 4px;
+}
+
+/* Off-screen rendering optimization strictly for screen (never print!) */
+@media screen {
+  .lead-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 280px;
+  }
+
+  .history-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
+
+  .data-table tbody tr {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 56px;
+  }
+}
+
+/* Comfortable touch targets on tablet and coarse-pointer devices */
+@media (pointer: coarse), (max-width: 1024px) {
+  .m3-key-chip {
+    min-height: 34px;
+    padding: 0 10px;
+  }
+
+  .action-chip {
+    min-height: 34px;
+    padding: 0 12px;
+  }
 }
 
 

@@ -5,7 +5,8 @@ import {
   Terminal,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AnimatedNumber } from './components/AnimatedNumber';
 import { ContactEditModal } from './components/ContactEditModal';
 import { HomeDashboard } from './components/HomeDashboard';
@@ -73,6 +74,10 @@ function makeLogTime(): string {
   });
 }
 
+const EMPTY_STAGE_STATES = createEmptyStageStates();
+const EMPTY_STATS = computeAuditStats([], 0, 0, 0);
+const PERSIST_DEBOUNCE_MS = 350;
+
 export function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [session, setSession] = useState<AuditSession | null>(() => loadSavedSession());
@@ -92,6 +97,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialStep, setSettingsInitialStep] = useState<CoreStepId>('A');
   const [showIntro, setShowIntro] = useState(true);
+  const [isPrinting, setIsPrinting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const handleFinishIntro = useCallback(() => {
@@ -105,19 +111,88 @@ export function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const persistTimerRef = useRef<number | null>(null);
+  const pendingPersistRef = useRef<AuditSession | null>(null);
+  const printResetTimerRef = useRef<number | null>(null);
   const sessionRef = useRef<AuditSession | null>(session);
 
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
 
+  const cancelPersistSession = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    pendingPersistRef.current = null;
+  }, []);
+
+  const flushPersistSession = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
+    }
+    const pending = pendingPersistRef.current;
+    if (!pending) return;
+    pendingPersistRef.current = null;
+    saveSession(pending);
+    setAuditHistory(upsertAuditInHistory(pending));
+  }, []);
+
+  const schedulePersistSession = useCallback(
+    (next: AuditSession) => {
+      pendingPersistRef.current = next;
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+      }
+      persistTimerRef.current = window.setTimeout(() => {
+        persistTimerRef.current = null;
+        const target = pendingPersistRef.current;
+        if (!target) return;
+        pendingPersistRef.current = null;
+        saveSession(target);
+        setAuditHistory(upsertAuditInHistory(target));
+      }, PERSIST_DEBOUNCE_MS);
+    },
+    []
+  );
+
   useEffect(() => {
+    const onBeforePrint = () => setIsPrinting(true);
+    const onAfterPrint = () => {
+      if (printResetTimerRef.current !== null) {
+        window.clearTimeout(printResetTimerRef.current);
+        printResetTimerRef.current = null;
+      }
+      setIsPrinting(false);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPersistSession();
+      }
+    };
+    const onPageHide = () => flushPersistSession();
+
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+
     return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      if (printResetTimerRef.current !== null) {
+        window.clearTimeout(printResetTimerRef.current);
+      }
+      flushPersistSession();
     };
-  }, []);
+  }, [flushPersistSession]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -181,15 +256,17 @@ export function App() {
     [showToast]
   );
 
-  const commitSession = useCallback((updater: (prev: AuditSession) => AuditSession) => {
-    const prev = sessionRef.current;
-    if (!prev) return;
-    const next = updater(prev);
-    sessionRef.current = next;
-    setSession(next);
-    saveSession(next);
-    setAuditHistory(upsertAuditInHistory(next));
-  }, []);
+  const commitSession = useCallback(
+    (updater: (prev: AuditSession) => AuditSession) => {
+      const prev = sessionRef.current;
+      if (!prev) return;
+      const next = updater(prev);
+      sessionRef.current = next;
+      setSession(next);
+      schedulePersistSession(next);
+    },
+    [schedulePersistSession]
+  );
 
   const setStageState = useCallback(
     (stage: PipelineStageId, patch: Partial<StageState>) => {
@@ -245,6 +322,7 @@ export function App() {
   }, [appendLog, showToast]);
 
   const handleClearSession = useCallback(() => {
+    cancelPersistSession();
     clearSavedSession();
     sessionRef.current = null;
     setSession(null);
@@ -252,7 +330,7 @@ export function App() {
     setActiveTab('leads');
     setActiveView('home');
     showToast('Returned to Homepage (saved history kept)');
-  }, [showToast]);
+  }, [cancelPersistSession, showToast]);
 
   const handleRunFullScan = useCallback(async () => {
     const trimmedArea = areaQuery.trim();
@@ -515,10 +593,11 @@ export function App() {
         showToast(`Error: ${message.slice(0, 72)}`);
       }
     } finally {
+      flushPersistSession();
       setIsRunning(false);
       abortRef.current = null;
     }
-  }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, setStageState, showToast]);
+  }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, flushPersistSession, setStageState, showToast]);
 
   // Individual Stage A runner (Nominatim + 5-batch Overpass ONLY)
   const handleRunStageAOnly = useCallback(async () => {
@@ -598,10 +677,11 @@ export function App() {
         showToast(message.slice(0, 72));
       }
     } finally {
+      flushPersistSession();
       setIsRunning(false);
       abortRef.current = null;
     }
-  }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, setStageState, showToast]);
+  }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, flushPersistSession, setStageState, showToast]);
 
   // Individual Stage A-C runner (noise stripping, dedup, normalize, 20-cat classify, franchise detect)
   const handleRunStageACOnly = useCallback(() => {
@@ -741,11 +821,12 @@ export function App() {
           showToast(message.slice(0, 72));
         }
       } finally {
+        flushPersistSession();
         setIsRunning(false);
         abortRef.current = null;
       }
     },
-    [session, activeApiKey, activeModel, stepBConfig.provider, openStepSettings, settings, appendLog, commitSession, setStageState, showToast]
+    [session, activeApiKey, activeModel, stepBConfig.provider, openStepSettings, settings, appendLog, commitSession, flushPersistSession, setStageState, showToast]
   );
 
   // Individual Stage B-C runner (compliance, INR, franchise check, contact/connect check)
@@ -813,7 +894,8 @@ export function App() {
 
   const handleStopScan = useCallback(() => {
     abortRef.current?.abort();
-  }, []);
+    flushPersistSession();
+  }, [flushPersistSession]);
 
   const handleFindContactsBatch = useCallback(async () => {
     if (!session || session.leads.length === 0) return;
@@ -964,16 +1046,31 @@ export function App() {
 
   const handlePrintPdf = useCallback(() => {
     if (!session || session.leads.length === 0) return;
+    flushPersistSession();
     const jobName = `Biosphere-Audit-${session.areaQuery.replace(/[^a-zA-Z0-9]+/g, '-')}`;
     setPdfHistory(recordPdfExport(session));
     appendLog('PDF', 'info', 'Opening Print / Save as PDF dialog (ISO A4)...');
+    if (activeTab !== 'pdf') {
+      flushSync(() => {
+        setIsPrinting(true);
+      });
+    }
+    if (printResetTimerRef.current !== null) {
+      window.clearTimeout(printResetTimerRef.current);
+    }
+    // Safety fallback in case a WebView omits the afterprint event
+    printResetTimerRef.current = window.setTimeout(() => {
+      printResetTimerRef.current = null;
+      setIsPrinting(false);
+    }, 60000);
     void printMasterPdf(jobName);
-  }, [session, appendLog]);
+  }, [session, activeTab, appendLog, flushPersistSession]);
 
   const handleSavePdfToDrive = useCallback(
     async (target?: AuditSession) => {
       const targetSession = target ?? session;
       if (!targetSession || targetSession.leads.length === 0) return;
+      flushPersistSession();
       setSavingDriveId(targetSession.id);
       appendLog('PDF', 'info', `Generating real A4 PDF for Google Drive (${targetSession.areaQuery})...`);
       try {
@@ -997,7 +1094,7 @@ export function App() {
         setSavingDriveId(null);
       }
     },
-    [session, appendLog, showToast]
+    [session, appendLog, flushPersistSession, showToast]
   );
 
   const handleImportJson = useCallback(
@@ -1008,6 +1105,7 @@ export function App() {
         if (!parsed || !Array.isArray(parsed.leads) || !parsed.areaQuery) {
           throw new Error('Invalid backup JSON file.');
         }
+        cancelPersistSession();
         sessionRef.current = parsed;
         setSession(parsed);
         saveSession(parsed);
@@ -1021,11 +1119,12 @@ export function App() {
         showToast(err instanceof Error ? err.message : 'Failed to import JSON');
       }
     },
-    [appendLog, showToast]
+    [appendLog, cancelPersistSession, showToast]
   );
 
   const handleOpenAudit = useCallback(
     (target: AuditSession, tab: 'leads' | 'pdf' = 'leads') => {
+      cancelPersistSession();
       sessionRef.current = target;
       setSession(target);
       saveSession(target);
@@ -1040,7 +1139,7 @@ export function App() {
       );
       showToast(`Opened ${target.areaQuery}`);
     },
-    [appendLog, showToast]
+    [appendLog, cancelPersistSession, showToast]
   );
 
   const handleDeleteAudit = useCallback(
@@ -1048,13 +1147,14 @@ export function App() {
       const next = deleteAuditFromHistory(sessionId);
       setAuditHistory(next);
       if (session?.id === sessionId) {
+        cancelPersistSession();
         clearSavedSession();
         sessionRef.current = null;
         setSession(null);
       }
       showToast('Deleted saved audit');
     },
-    [session, showToast]
+    [session, cancelPersistSession, showToast]
   );
 
   const handleDeletePdfRecord = useCallback(
@@ -1065,14 +1165,80 @@ export function App() {
     [showToast]
   );
 
+  const handleOpenDefaultSettings = useCallback(() => openStepSettings('A'), [openStepSettings]);
+  const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
+  const handleGoHome = useCallback(() => {
+    flushPersistSession();
+    setActiveView('home');
+  }, [flushPersistSession]);
+  const handleOpenPdfTab = useCallback(() => setActiveTab('pdf'), []);
+  const handleToggleCanVisitShop = useCallback(
+    (canVisit: boolean) => {
+      updateSettings({ canVisitShop: canVisit });
+      showToast(
+        canVisit
+          ? 'Visit mode ON — keeps all shops (walk-in + remote)'
+          : 'Remote-only mode ON — B & B-C remove shops without contact info'
+      );
+    },
+    [updateSettings, showToast]
+  );
+  const handleExportCurrentJson = useCallback(() => {
+    if (sessionRef.current) void exportSessionJson(sessionRef.current);
+  }, []);
+  const handleExportCurrentCsv = useCallback(() => {
+    if (sessionRef.current) void exportLeadsCsv(sessionRef.current);
+  }, []);
+  const handleExportAuditJson = useCallback((s: AuditSession) => {
+    void exportSessionJson(s);
+  }, []);
+  const handleExportAuditCsv = useCallback((s: AuditSession) => {
+    void exportLeadsCsv(s);
+  }, []);
+  const handleSaveAuditToDrive = useCallback(
+    (s: AuditSession) => {
+      void handleSavePdfToDrive(s);
+    },
+    [handleSavePdfToDrive]
+  );
+  const handleTriggerRunFullScan = useCallback(() => {
+    void handleRunFullScan();
+  }, [handleRunFullScan]);
+  const handleTriggerFindContactsBatch = useCallback(() => {
+    void handleFindContactsBatch();
+  }, [handleFindContactsBatch]);
+  const handleTriggerFindSingleContact = useCallback(
+    (id: string) => {
+      void handleFindSingleContact(id);
+    },
+    [handleFindSingleContact]
+  );
+  const handleTriggerImportJson = useCallback(
+    (f: File) => {
+      void handleImportJson(f);
+    },
+    [handleImportJson]
+  );
+  const handleEditContact = useCallback((lead: AuditLead) => setEditingLead(lead), []);
+  const handleCloseContactEdit = useCallback(() => setEditingLead(null), []);
+
   const hasLeads = Boolean(session && session.leads.length > 0);
-  const stageStates = session?.stageStates ?? createEmptyStageStates();
-  const stats = session?.stats ?? computeAuditStats([], 0, 0, 0);
-  const pendingBCount = session
-    ? session.leads.filter(
-        (l) => !l.solution || (Boolean(activeApiKey) && l.solution.source === 'offline_heuristic')
-      ).length
-    : 0;
+  const hasRawElements = Boolean(session && session.rawElements.length > 0);
+  const hasArchitectedLeads = useMemo(
+    () => Boolean(session && session.leads.some((l) => Boolean(l.solution))),
+    [session]
+  );
+  const stageStates = session?.stageStates ?? EMPTY_STAGE_STATES;
+  const stats = session?.stats ?? EMPTY_STATS;
+  const pendingBCount = useMemo(() => {
+    if (!session) return 0;
+    const hasKey = Boolean(activeApiKey);
+    return session.leads.filter(
+      (l) =>
+        !l.solution ||
+        (hasKey && (l.solution.source === 'offline_heuristic' || l.solution.source === 'sample'))
+    ).length;
+  }, [session, activeApiKey]);
 
   return (
     <div className="app-shell">
@@ -1086,11 +1252,11 @@ export function App() {
         isRunning={isRunning || isEnrichingContacts}
         hasLeads={activeView === 'workspace' && hasLeads}
         showSearchInBar={activeView === 'workspace'}
-        onRunFullScan={handleRunFullScan}
+        onRunFullScan={handleTriggerRunFullScan}
         onStopScan={handleStopScan}
         onPrintPdf={handlePrintPdf}
-        onOpenSettings={() => openStepSettings('A')}
-        onGoHome={() => setActiveView('home')}
+        onOpenSettings={handleOpenDefaultSettings}
+        onGoHome={handleGoHome}
       />
 
       <main className="main-container">
@@ -1102,15 +1268,15 @@ export function App() {
             onUpdateSettings={updateSettings}
             auditHistory={auditHistory}
             pdfHistory={pdfHistory}
-            onRunFullScan={() => void handleRunFullScan()}
+            onRunFullScan={handleTriggerRunFullScan}
             onLoadSample={handleLoadSample}
             onOpenStepKey={openStepSettings}
-            onImportJson={(f) => void handleImportJson(f)}
+            onImportJson={handleTriggerImportJson}
             onOpenAudit={handleOpenAudit}
-            onSaveAuditToDrive={(s) => void handleSavePdfToDrive(s)}
+            onSaveAuditToDrive={handleSaveAuditToDrive}
             savingDriveId={savingDriveId}
-            onExportAuditJson={(s) => void exportSessionJson(s)}
-            onExportAuditCsv={(s) => void exportLeadsCsv(s)}
+            onExportAuditJson={handleExportAuditJson}
+            onExportAuditCsv={handleExportAuditCsv}
             onDeleteAudit={handleDeleteAudit}
             onDeletePdfRecord={handleDeletePdfRecord}
           />
@@ -1139,24 +1305,17 @@ export function App() {
               stats={stats}
               settings={settings}
               isRunning={isRunning || isEnrichingContacts}
-              hasRawElements={Boolean(session && session.rawElements.length > 0)}
+              hasRawElements={hasRawElements}
               hasLeads={hasLeads}
-              hasArchitectedLeads={Boolean(session && session.leads.some((l) => Boolean(l.solution)))}
+              hasArchitectedLeads={hasArchitectedLeads}
               pendingBCount={pendingBCount}
               onRunStageA={handleRunStageAOnly}
               onRunStageAC={handleRunStageACOnly}
               onRunStageB={handleRunStageBOnly}
               onRunStageBC={handleRunStageBCOnly}
-              onOpenPdf={() => setActiveTab('pdf')}
+              onOpenPdf={handleOpenPdfTab}
               onOpenStepKey={openStepSettings}
-              onToggleCanVisitShop={(canVisit) => {
-                updateSettings({ canVisitShop: canVisit });
-                showToast(
-                  canVisit
-                    ? 'Visit mode ON — keeps all shops (walk-in + remote)'
-                    : 'Remote-only mode ON — B & B-C remove shops without contact info'
-                );
-              }}
+              onToggleCanVisitShop={handleToggleCanVisitShop}
             />
 
             {hasLeads && (
@@ -1283,12 +1442,12 @@ export function App() {
                       isEnrichingContacts={isEnrichingContacts}
                       enrichingLeadId={enrichingLeadId}
                       hasGeminiKey={hasGeminiACKey}
-                      onFindContactsBatch={() => void handleFindContactsBatch()}
-                      onFindSingleContact={(id) => void handleFindSingleContact(id)}
-                      onEditContact={(lead) => setEditingLead(lead)}
-                      onExportJson={() => session && void exportSessionJson(session)}
-                      onExportCsv={() => session && void exportLeadsCsv(session)}
-                      onImportJson={handleImportJson}
+                      onFindContactsBatch={handleTriggerFindContactsBatch}
+                      onFindSingleContact={handleTriggerFindSingleContact}
+                      onEditContact={handleEditContact}
+                      onExportJson={handleExportCurrentJson}
+                      onExportCsv={handleExportCurrentCsv}
+                      onImportJson={handleTriggerImportJson}
                     />
                   ) : (
                     <section
@@ -1324,7 +1483,7 @@ export function App() {
               </div>
             </div>
 
-            {hasLeads && (
+            {hasLeads && isPrinting && activeTab !== 'pdf' && (
               <div className="print-only-container" aria-hidden="true">
                 <MasterPdfReport session={session!} showPreviewBar={false} />
               </div>
@@ -1340,13 +1499,13 @@ export function App() {
         onUpdateSettings={updateSettings}
         onUpdateStepConfig={updateStepConfig}
         onApplyConfigToAllSteps={applyConfigToAllSteps}
-        onClose={() => setSettingsOpen(false)}
+        onClose={handleCloseSettings}
       />
 
       <ContactEditModal
         lead={editingLead}
         onSave={handleSaveManualContact}
-        onClose={() => setEditingLead(null)}
+        onClose={handleCloseContactEdit}
       />
 
       {toast && (
