@@ -420,7 +420,7 @@ const LeadCard = memo(function LeadCard({
         </>
       ) : (
         <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)', paddingTop: 4 }}>
-          Ready for Stage B solution architecture.
+          Ready for Design solution blueprint.
         </div>
       )}
     </article>

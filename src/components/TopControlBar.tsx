@@ -101,16 +101,27 @@ export const TopControlBar = memo(function TopControlBar({
             </select>
             {isRunning ? (
               <button
+                key="stop-scan"
                 id="btn-stop-scan"
                 type="button"
                 className="btn btn-danger-tonal btn-sm"
-                onClick={onStopScan}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onStopScan();
+                }}
               >
                 <Square size={13} />
                 <span>Stop</span>
               </button>
             ) : (
-              <button id="btn-run-full-scan" type="submit" className="btn btn-primary btn-sm">
+              <button
+                key="run-full-scan"
+                id="btn-run-full-scan"
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onRunFullScan}
+              >
                 <Play size={13} fill="currentColor" />
                 <span>Run all</span>
               </button>

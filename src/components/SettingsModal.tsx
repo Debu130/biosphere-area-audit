@@ -8,6 +8,7 @@ import {
   setStepDailyLimit,
 } from '../utils/quotaTracker';
 import { CORE_STEPS, countConfiguredStepKeys, defaultModelForProvider } from '../utils/storage';
+import { STEP_META } from '../utils/stepMeta';
 import { useQuotaVersion } from '../utils/useQuotaVersion';
 
 interface SettingsModalProps {
@@ -19,40 +20,6 @@ interface SettingsModalProps {
   onApplyConfigToAllSteps: (config: StepApiConfig) => void;
   onClose: () => void;
 }
-
-const STEP_INFO: Record<
-  CoreStepId,
-  { code: string; name: string; bestFor: string; recommendedNote: string }
-> = {
-  A: {
-    code: 'A',
-    name: 'Scout',
-    bestFor: 'OSM Harvest & Area Discovery',
-    recommendedNote:
-      'Optional key reserved for Step A location discovery assistance. Nominatim & Overpass stay 100% free and keyless.',
-  },
-  AC: {
-    code: 'A-C',
-    name: 'Audit & Contacts',
-    bestFor: 'Google Search Contact Finder',
-    recommendedNote:
-      'Recommended: Google Gemini Free — unlocks live Google Search grounding to find real public phone, WhatsApp, email, website & social links.',
-  },
-  B: {
-    code: 'B',
-    name: 'Architect',
-    bestFor: 'Solution & INR Quote (batches of 5)',
-    recommendedNote:
-      'Recommended: Groq (llama-3.3-70b) or Gemini 2.5 Flash — using a separate key here keeps Step B rate limits isolated from Step A-C.',
-  },
-  BC: {
-    code: 'B-C',
-    name: 'Verify',
-    bestFor: 'Compliance, Franchise & Connect Audit',
-    recommendedNote:
-      'Runs deterministic claims, INR, franchise & anti-hallucination checks plus optional LLM review when this key is configured.',
-  },
-};
 
 const PROVIDER_KEYS_STORAGE_KEY = 'biosphere_provider_keys_v1';
 
@@ -92,20 +59,23 @@ function InnerSettingsModal({
   void quotaVersion;
 
   useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [onClose]);
 
   const current = settings.stepConfigs[activeStep];
-  const info = STEP_INFO[activeStep];
+  const info = STEP_META[activeStep];
   const quota = getStepQuotaSummary(activeStep, current);
   const keyCount = countConfiguredStepKeys(settings);
   const helperUrl =
@@ -174,7 +144,7 @@ function InnerSettingsModal({
             const cfg = settings.stepConfigs[stepId];
             const configured = Boolean(cfg.apiKey.trim());
             const tabQuota = getStepQuotaSummary(stepId, cfg);
-            const meta = STEP_INFO[stepId];
+            const meta = STEP_META[stepId];
             return (
               <button
                 key={stepId}
@@ -188,8 +158,8 @@ function InnerSettingsModal({
                   setShowKey(false);
                 }}
               >
-                <span className="step-key-tab-code">{meta.code}</span>
-                <span className="step-key-tab-name">{meta.name}</span>
+                <span className="step-key-tab-code" aria-hidden="true">{meta.symbol}</span>
+                <span className="step-key-tab-name">{meta.label}</span>
                 <span className={`step-tab-quota ${tabQuota.tone}`}>
                   {tabQuota.usedPercent}%
                 </span>
@@ -206,7 +176,7 @@ function InnerSettingsModal({
           <div className="step-key-info-box">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <strong style={{ fontSize: '0.9rem', color: 'var(--ink-primary)' }}>
-                Step {info.code} · {info.name} — {info.bestFor}
+                {info.symbol} {info.label} — {info.bestFor}
               </strong>
               {current.apiKey.trim() ? (
                 <span className="m3-badge m3-badge-success">
@@ -223,7 +193,7 @@ function InnerSettingsModal({
           </div>
 
           {/* Per-Key Quota & Credit% Used Meter */}
-          <div className={`quota-card tone-${quota.tone}`} aria-label={`Step ${info.code} quota usage`}>
+          <div className={`quota-card tone-${quota.tone}`} aria-label={`${info.label} quota usage`}>
             <div className="quota-card-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                 <Activity size={14} />
@@ -300,7 +270,7 @@ function InnerSettingsModal({
           </div>
 
           <div className="control-field">
-            <span className="control-label">Provider for Step {info.code}</span>
+            <span className="control-label">Provider for {info.label}</span>
             <div className="segmented" style={{ width: '100%' }}>
               <button
                 id="btn-provider-gemini"
@@ -326,7 +296,7 @@ function InnerSettingsModal({
           <div className="control-field">
             <label htmlFor="llm-api-key" className="control-label">
               <span>
-                Step {info.code} {current.provider === 'gemini' ? 'Gemini' : 'Groq'} API Key
+                {info.label} {current.provider === 'gemini' ? 'Gemini' : 'Groq'} API Key
               </span>
               <a href={helperUrl} target="_blank" rel="noreferrer">
                 Get free key ↗
@@ -376,7 +346,7 @@ function InnerSettingsModal({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             <div className="control-field">
               <label htmlFor="active-model-select" className="control-label">
-                Model for Step {info.code}
+                Model for {info.label}
               </label>
               {current.provider === 'gemini' ? (
                 <select
@@ -405,7 +375,7 @@ function InnerSettingsModal({
 
             <div className="control-field">
               <label htmlFor="max-llm-shops" className="control-label">
-                Max Shops per Stage B Run
+                Max Shops per Design Run
               </label>
               <select
                 id="max-llm-shops"
@@ -432,7 +402,7 @@ function InnerSettingsModal({
               onClick={() => onApplyConfigToAllSteps(current)}
             >
               <CopyCheck size={14} />
-              <span>Use Step {info.code} key for all 4 steps</span>
+              <span>Use {info.label} key for all 4 steps</span>
             </button>
 
             <button type="button" className="btn btn-primary" style={{ minHeight: 40 }} onClick={onClose}>

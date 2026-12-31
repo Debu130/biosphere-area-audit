@@ -10,6 +10,9 @@ interface BiosphereNativePlugin {
     isBase64?: boolean;
     targetPackage?: string;
   }): Promise<{ shared: boolean; directTarget?: boolean }>;
+  startBackgroundTask(options: { title: string; text: string }): Promise<{ started: boolean }>;
+  updateBackgroundTask(options: { title: string; text: string }): Promise<{ updated: boolean }>;
+  stopBackgroundTask(): Promise<{ stopped: boolean }>;
 }
 
 const BiosphereNative = registerPlugin<BiosphereNativePlugin>('BiosphereNative');
@@ -127,3 +130,72 @@ export async function shareBinaryToDrive(
   setTimeout(() => URL.revokeObjectURL(url), 2000);
   return 'downloaded';
 }
+
+// ---------------------------------------------------------------------------
+// Background execution keep-alive (Android Foreground Service + Web WakeLock)
+// ---------------------------------------------------------------------------
+
+interface WakeLockSentinelLike {
+  released?: boolean;
+  release: () => Promise<void>;
+}
+
+let webWakeLock: WakeLockSentinelLike | null = null;
+
+async function acquireWebWakeLock(): Promise<void> {
+  if (typeof navigator === 'undefined') return;
+  const nav = navigator as Navigator & {
+    wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+  };
+  if (!nav.wakeLock?.request) return;
+  try {
+    if (webWakeLock && !webWakeLock.released) return;
+    webWakeLock = await nav.wakeLock.request('screen');
+  } catch {
+    // Non-fatal: browser may deny wake lock when tab is hidden or low power
+  }
+}
+
+async function releaseWebWakeLock(): Promise<void> {
+  if (!webWakeLock) return;
+  const lock = webWakeLock;
+  webWakeLock = null;
+  try {
+    await lock.release();
+  } catch {
+    // Already released
+  }
+}
+
+export async function startBackgroundAudit(title: string, text: string): Promise<void> {
+  if (isNativeAndroid()) {
+    try {
+      await BiosphereNative.startBackgroundTask({ title, text });
+    } catch {
+      // Non-fatal on devices where notification/foreground start is restricted
+    }
+  }
+  await acquireWebWakeLock();
+}
+
+export async function updateBackgroundAudit(title: string, text: string): Promise<void> {
+  if (isNativeAndroid()) {
+    try {
+      await BiosphereNative.updateBackgroundTask({ title, text });
+    } catch {
+      // Ignore update errors
+    }
+  }
+}
+
+export async function stopBackgroundAudit(): Promise<void> {
+  if (isNativeAndroid()) {
+    try {
+      await BiosphereNative.stopBackgroundTask();
+    } catch {
+      // Ignore stop errors
+    }
+  }
+  await releaseWebWakeLock();
+}
+

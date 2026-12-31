@@ -41,7 +41,12 @@ import type {
   StageState,
   StepApiConfig,
 } from './types/audit';
-import { printMasterPdf } from './utils/nativeBridge';
+import {
+  printMasterPdf,
+  startBackgroundAudit,
+  stopBackgroundAudit,
+  updateBackgroundAudit,
+} from './utils/nativeBridge';
 import { savePdfToDrive } from './utils/pdfDriveExport';
 import {
   clearSavedSession,
@@ -110,6 +115,8 @@ export function App() {
   }, []);
 
   const abortRef = useRef<AbortController | null>(null);
+  const isRunningRef = useRef(false);
+  const runTokenRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const persistTimerRef = useRef<number | null>(null);
   const pendingPersistRef = useRef<AuditSession | null>(null);
@@ -335,18 +342,22 @@ export function App() {
   }, [cancelPersistSession, showToast]);
 
   const handleRunFullScan = useCallback(async () => {
+    if (isRunningRef.current) return;
     const trimmedArea = areaQuery.trim();
     if (!trimmedArea) {
       showToast('Enter a target town or city first.');
       return;
     }
 
+    const token = ++runTokenRef.current;
+    isRunningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     setIsRunning(true);
     setActiveTab('leads');
     setActiveView('workspace');
     setLogs([]);
+    void startBackgroundAudit(`Scanning ${trimmedArea}`, '◎ Scout · Geocoding area...');
 
     const now = new Date().toISOString();
     const initialSession: AuditSession = {
@@ -378,10 +389,16 @@ export function App() {
         trimmedArea,
         settings.radiusKm,
         {
-          onLog: (lvl, msg) => appendLog('A', lvl, msg),
-          onProgress: (progress, detail) =>
-            setStageState('A', { status: 'running', progress, detail }),
+          onLog: (lvl, msg) => {
+            if (runTokenRef.current === token) appendLog('A', lvl, msg);
+          },
+          onProgress: (progress, detail) => {
+            if (runTokenRef.current !== token) return;
+            setStageState('A', { status: 'running', progress, detail });
+            void updateBackgroundAudit(`Scanning ${trimmedArea}`, `◎ Scout · ${detail}`);
+          },
           onBatchComplete: (batchElements) => {
+            if (runTokenRef.current !== token) return;
             commitSession((prev) => {
               const rawElements = [...prev.rawElements, ...batchElements];
               return {
@@ -400,6 +417,7 @@ export function App() {
         },
         controller.signal
       );
+      if (runTokenRef.current !== token) return;
 
       commitSession((prev) => ({
         ...prev,
@@ -414,15 +432,19 @@ export function App() {
             detail: `${stageAResult.rawElements.length} elements`,
             completedAt: new Date().toISOString(),
           },
-          AC: { status: 'running', progress: 20, detail: 'Auditing & classifying...' },
+          AC: { status: 'running', progress: 20, detail: 'Filtering & classifying...' },
         },
       }));
+      void updateBackgroundAudit(`Scanning ${trimmedArea}`, '◇ Clean · Deduplicating & classifying...');
 
       const acResult = runStageAC(
         stageAResult.rawElements,
         stageAResult.geocodedArea.displayName.split(',')[0] || trimmedArea,
-        (lvl, msg) => appendLog('AC', lvl, msg)
+        (lvl, msg) => {
+          if (runTokenRef.current === token) appendLog('AC', lvl, msg);
+        }
       );
+      if (runTokenRef.current !== token) return;
 
       let currentLeads = acResult.leads;
       const acDoneAt = new Date().toISOString();
@@ -467,12 +489,12 @@ export function App() {
         appendLog(
           'B',
           'warn',
-          `No ${stepBConfig.provider.toUpperCase()} API key saved for Step B. Add a key or tap Draft.`
+          `No ${stepBConfig.provider.toUpperCase()} API key saved for Design. Add a key or tap Draft.`
         );
-        setStageState('B', { status: 'paused', progress: 0, detail: 'Needs Step B key' });
-        setStageState('BC', { status: 'idle', progress: 0, detail: 'Waiting on Step B' });
+        setStageState('B', { status: 'paused', progress: 0, detail: 'Needs Design key' });
+        setStageState('BC', { status: 'idle', progress: 0, detail: 'Waiting on Design' });
         setStageState('PDF', { status: 'completed', progress: 100, detail: 'Directory ready' });
-        showToast('Scan complete — add Step B key or tap Draft.');
+        showToast('Scan complete — add Design key or tap Draft.');
         return;
       }
 
@@ -481,6 +503,7 @@ export function App() {
         progress: 5,
         detail: `Running ${stepBConfig.provider.toUpperCase()}...`,
       });
+      void updateBackgroundAudit(`Scanning ${trimmedArea}`, `✦ Design · Crafting solutions...`);
       currentLeads = await runStageB(
         currentLeads,
         {
@@ -491,10 +514,16 @@ export function App() {
           maxShops: settings.maxShopsForLlm,
           offlineMode: false,
           canVisitShop: settings.canVisitShop,
-          onLog: (lvl, msg) => appendLog('B', lvl, msg),
-          onProgress: (progress, detail) =>
-            setStageState('B', { status: 'running', progress, detail }),
+          onLog: (lvl, msg) => {
+            if (runTokenRef.current === token) appendLog('B', lvl, msg);
+          },
+          onProgress: (progress, detail) => {
+            if (runTokenRef.current !== token) return;
+            setStageState('B', { status: 'running', progress, detail });
+            void updateBackgroundAudit(`Scanning ${trimmedArea}`, `✦ Design · ${detail}`);
+          },
           onBatchUpdated: (updated) => {
+            if (runTokenRef.current !== token) return;
             commitSession((prev) => ({
               ...prev,
               updatedAt: new Date().toISOString(),
@@ -510,11 +539,12 @@ export function App() {
         },
         controller.signal
       );
+      if (runTokenRef.current !== token) return;
 
       setStageState('B', {
         status: 'completed',
         progress: 100,
-        detail: `${currentLeads.filter((l) => l.solution).length} architected`,
+        detail: `${currentLeads.filter((l) => l.solution).length} designed`,
         completedAt: new Date().toISOString(),
       });
 
@@ -523,11 +553,15 @@ export function App() {
         progress: 40,
         detail: settings.canVisitShop ? 'Checking claims & INR...' : 'Refining remote-only leads...',
       });
+      void updateBackgroundAudit(`Scanning ${trimmedArea}`, '✓ Verify · Final quality check...');
       const bcResult = runStageBC(
         currentLeads,
-        (lvl, msg) => appendLog('BC', lvl, msg),
+        (lvl, msg) => {
+          if (runTokenRef.current === token) appendLog('BC', lvl, msg);
+        },
         { canVisitShop: settings.canVisitShop }
       );
+      if (runTokenRef.current !== token) return;
 
       commitSession((prev) => ({
         ...prev,
@@ -555,31 +589,23 @@ export function App() {
           PDF: {
             status: 'completed',
             progress: 100,
-            detail: 'Ready for PDF',
+            detail: 'Report ready',
             completedAt: new Date().toISOString(),
           },
         },
       }));
 
-      appendLog('PDF', 'success', 'Master A4 PDF ready. Tap "Save PDF" anytime.');
+      appendLog('PDF', 'success', 'Master A4 Report ready. Tap "Save PDF" anytime.');
       showToast(
         bcResult.removedNoContactCount > 0
           ? `${bcResult.approvedCount} remote leads verified · ${bcResult.removedNoContactCount} removed`
-          : `${bcResult.approvedCount} leads verified & ready for PDF`
+          : `${bcResult.approvedCount} leads verified & report ready`
       );
     } catch (err) {
+      if (runTokenRef.current !== token) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
-        appendLog('SYS', 'warn', 'Scan stopped. Completed progress remains saved.');
-        commitSession((prev) => {
-          const nextStages = { ...prev.stageStates };
-          (Object.keys(nextStages) as PipelineStageId[]).forEach((k) => {
-            if (nextStages[k].status === 'running') {
-              nextStages[k] = { ...nextStages[k], status: 'paused', detail: 'Stopped' };
-            }
-          });
-          return { ...prev, stageStates: nextStages };
-        });
-        showToast('Scan stopped — progress saved');
+        // Already handled immediately by handleStopScan
+        return;
       } else {
         const message = err instanceof Error ? err.message : 'Unexpected pipeline error';
         appendLog('SYS', 'error', message);
@@ -595,23 +621,31 @@ export function App() {
         showToast(`Error: ${message.slice(0, 72)}`);
       }
     } finally {
-      flushPersistSession();
-      setIsRunning(false);
-      abortRef.current = null;
+      if (runTokenRef.current === token) {
+        flushPersistSession();
+        isRunningRef.current = false;
+        setIsRunning(false);
+        abortRef.current = null;
+        void stopBackgroundAudit();
+      }
     }
   }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, flushPersistSession, setStageState, showToast]);
 
-  // Individual Stage A runner (Nominatim + 5-batch Overpass ONLY)
+  // Individual Scout runner (Nominatim + 5-batch Overpass ONLY)
   const handleRunStageAOnly = useCallback(async () => {
+    if (isRunningRef.current) return;
     const trimmedArea = areaQuery.trim();
     if (!trimmedArea) {
       showToast('Enter a target town or city first.');
       return;
     }
 
+    const token = ++runTokenRef.current;
+    isRunningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     setIsRunning(true);
+    void startBackgroundAudit(`Scouting ${trimmedArea}`, '◎ Scout · Geocoding area...');
 
     const now = new Date().toISOString();
     const baseSession: AuditSession = {
@@ -643,12 +677,35 @@ export function App() {
         trimmedArea,
         settings.radiusKm,
         {
-          onLog: (lvl, msg) => appendLog('A', lvl, msg),
-          onProgress: (progress, detail) =>
-            setStageState('A', { status: 'running', progress, detail }),
+          onLog: (lvl, msg) => {
+            if (runTokenRef.current === token) appendLog('A', lvl, msg);
+          },
+          onProgress: (progress, detail) => {
+            if (runTokenRef.current !== token) return;
+            setStageState('A', { status: 'running', progress, detail });
+            void updateBackgroundAudit(`Scouting ${trimmedArea}`, `◎ Scout · ${detail}`);
+          },
+          onBatchComplete: (batchElements) => {
+            if (runTokenRef.current !== token) return;
+            commitSession((prev) => {
+              const rawElements = [...prev.rawElements, ...batchElements];
+              return {
+                ...prev,
+                rawElements,
+                updatedAt: new Date().toISOString(),
+                stats: computeAuditStats(
+                  prev.leads,
+                  rawElements.length,
+                  prev.strippedRecords.length,
+                  prev.mergedDuplicates.length
+                ),
+              };
+            });
+          },
         },
         controller.signal
       );
+      if (runTokenRef.current !== token) return;
 
       commitSession((prev) => ({
         ...prev,
@@ -664,34 +721,38 @@ export function App() {
             detail: `${stageAResult.rawElements.length} elements`,
             completedAt: new Date().toISOString(),
           },
-          AC: { status: 'idle', progress: 0, detail: 'Ready to run A-C' },
+          AC: { status: 'idle', progress: 0, detail: 'Ready to clean' },
         },
       }));
-      showToast(`Stage A complete: ${stageAResult.rawElements.length} raw OSM elements`);
+      showToast(`Scout complete: ${stageAResult.rawElements.length} raw OSM elements`);
     } catch (err) {
+      if (runTokenRef.current !== token) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
-        appendLog('A', 'warn', 'Stage A stopped by user.');
-        setStageState('A', { status: 'paused', detail: 'Stopped' });
+        return;
       } else {
-        const message = err instanceof Error ? err.message : 'Stage A error';
+        const message = err instanceof Error ? err.message : 'Scout error';
         appendLog('A', 'error', message);
         setStageState('A', { status: 'error', detail: message.slice(0, 60) });
         showToast(message.slice(0, 72));
       }
     } finally {
-      flushPersistSession();
-      setIsRunning(false);
-      abortRef.current = null;
+      if (runTokenRef.current === token) {
+        flushPersistSession();
+        isRunningRef.current = false;
+        setIsRunning(false);
+        abortRef.current = null;
+        void stopBackgroundAudit();
+      }
     }
   }, [areaQuery, activeApiKey, activeModel, stepBConfig.provider, settings, appendLog, commitSession, flushPersistSession, setStageState, showToast]);
 
-  // Individual Stage A-C runner (noise stripping, dedup, normalize, 20-cat classify, franchise detect)
+  // Individual Clean runner (noise stripping, dedup, normalize, 20-cat classify, franchise detect)
   const handleRunStageACOnly = useCallback(() => {
     if (!session || session.rawElements.length === 0) {
-      showToast('Run Stage A first (no raw OSM elements loaded).');
+      showToast('Run Scout first (no raw OSM elements loaded).');
       return;
     }
-    setStageState('AC', { status: 'running', progress: 30, detail: 'Auditing & classifying...' });
+    setStageState('AC', { status: 'running', progress: 30, detail: 'Filtering & classifying...' });
     const fallback = session.geocodedArea?.displayName.split(',')[0] || session.areaQuery;
     const acResult = runStageAC(session.rawElements, fallback, (lvl, msg) => appendLog('AC', lvl, msg));
     const now = new Date().toISOString();
@@ -716,19 +777,20 @@ export function App() {
           detail: `${acResult.leads.length} kept · ${acResult.strippedRecords.length} stripped`,
           completedAt: now,
         },
-        B: { status: 'idle', progress: 0, detail: 'Ready to run B' },
-        BC: { status: 'idle', progress: 0, detail: 'Waiting on Stage B' },
+        B: { status: 'idle', progress: 0, detail: 'Ready to design' },
+        BC: { status: 'idle', progress: 0, detail: 'Waiting on Design' },
         PDF: { status: 'completed', progress: 100, detail: 'Directory ready' },
       },
     }));
-    showToast(`Stage A-C complete: ${acResult.leads.length} approved leads`);
+    showToast(`Clean complete: ${acResult.leads.length} approved leads`);
   }, [session, appendLog, commitSession, setStageState, showToast]);
 
-  // Individual Stage B runner (LLM batches of 5 OR offline rule draft)
+  // Individual Design runner (LLM batches of 5 OR offline rule draft)
   const handleRunStageBOnly = useCallback(
     async (offlineMode: boolean) => {
+      if (isRunningRef.current) return;
       if (!session || session.leads.length === 0) {
-        showToast('Run Stage A-C first to approve SMB leads.');
+        showToast('Run Clean first to approve SMB leads.');
         return;
       }
       if (!offlineMode && !activeApiKey) {
@@ -736,9 +798,15 @@ export function App() {
         return;
       }
 
+      const token = ++runTokenRef.current;
+      isRunningRef.current = true;
       const controller = new AbortController();
       abortRef.current = controller;
       setIsRunning(true);
+      void startBackgroundAudit(
+        `Designing ${session.areaQuery}`,
+        offlineMode ? '✦ Design · Offline draft...' : `✦ Design · ${stepBConfig.provider.toUpperCase()}...`
+      );
 
       const pendingCount = session.leads.filter(
         (l) => !l.solution || (!offlineMode && (l.solution.source === 'offline_heuristic' || l.solution.source === 'sample'))
@@ -763,10 +831,16 @@ export function App() {
             offlineMode,
             forceRerun,
             canVisitShop: settings.canVisitShop,
-            onLog: (lvl, msg) => appendLog('B', lvl, msg),
-            onProgress: (progress, detail) =>
-              setStageState('B', { status: 'running', progress, detail }),
+            onLog: (lvl, msg) => {
+              if (runTokenRef.current === token) appendLog('B', lvl, msg);
+            },
+            onProgress: (progress, detail) => {
+              if (runTokenRef.current !== token) return;
+              setStageState('B', { status: 'running', progress, detail });
+              void updateBackgroundAudit(`Designing ${session.areaQuery}`, `✦ Design · ${detail}`);
+            },
             onBatchUpdated: (updated) => {
+              if (runTokenRef.current !== token) return;
               commitSession((prev) => ({
                 ...prev,
                 updatedAt: new Date().toISOString(),
@@ -782,6 +856,7 @@ export function App() {
           },
           controller.signal
         );
+        if (runTokenRef.current !== token) return;
 
         commitSession((prev) => ({
           ...prev,
@@ -800,41 +875,45 @@ export function App() {
             B: {
               status: 'completed',
               progress: 100,
-              detail: `${updatedLeads.filter((l) => l.solution).length} architected`,
+              detail: `${updatedLeads.filter((l) => l.solution).length} designed`,
               completedAt: new Date().toISOString(),
             },
-            BC: { status: 'idle', progress: 0, detail: 'Ready to run B-C' },
+            BC: { status: 'idle', progress: 0, detail: 'Ready to verify' },
           },
         }));
 
         showToast(
           settings.canVisitShop
-            ? `Stage B complete: ${updatedLeads.filter((l) => l.solution).length} blueprints ready`
-            : `Stage B remote-only: ${updatedLeads.filter((l) => l.solution).length} reachable blueprints ready`
+            ? `Design complete: ${updatedLeads.filter((l) => l.solution).length} blueprints ready`
+            : `Design remote-only: ${updatedLeads.filter((l) => l.solution).length} reachable blueprints ready`
         );
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Stage B error';
+        if (runTokenRef.current !== token) return;
+        const message = err instanceof Error ? err.message : 'Design error';
         if (err instanceof DOMException && err.name === 'AbortError') {
-          appendLog('SYS', 'warn', 'Stage B stopped.');
-          setStageState('B', { status: 'paused', detail: 'Paused' });
+          return;
         } else {
           appendLog('B', 'error', message);
           setStageState('B', { status: 'error', detail: message.slice(0, 60) });
           showToast(message.slice(0, 72));
         }
       } finally {
-        flushPersistSession();
-        setIsRunning(false);
-        abortRef.current = null;
+        if (runTokenRef.current === token) {
+          flushPersistSession();
+          isRunningRef.current = false;
+          setIsRunning(false);
+          abortRef.current = null;
+          void stopBackgroundAudit();
+        }
       }
     },
     [session, activeApiKey, activeModel, stepBConfig.provider, openStepSettings, settings, appendLog, commitSession, flushPersistSession, setStageState, showToast]
   );
 
-  // Individual Stage B-C runner (compliance, INR, franchise check, contact/connect check)
+  // Individual Verify runner (compliance, INR, franchise check, contact/connect check)
   const handleRunStageBCOnly = useCallback(() => {
     if (!session || !session.leads.some((l) => Boolean(l.solution))) {
-      showToast('Run Stage B first to generate solutions.');
+      showToast('Run Design first to generate solutions.');
       return;
     }
     setStageState('BC', {
@@ -853,7 +932,7 @@ export function App() {
       appendLog(
         'BC',
         'info',
-        `Step B-C key configured (${settings.stepConfigs.BC.provider.toUpperCase()} · ${settings.stepConfigs.BC.model}).`
+        `Verify key configured (${settings.stepConfigs.BC.provider.toUpperCase()} · ${settings.stepConfigs.BC.model}).`
       );
     }
     const now = new Date().toISOString();
@@ -882,36 +961,137 @@ export function App() {
         PDF: {
           status: 'completed',
           progress: 100,
-          detail: 'Ready for PDF',
+          detail: 'Report ready',
           completedAt: now,
         },
       },
     }));
     showToast(
       bcResult.removedNoContactCount > 0
-        ? `Remote B-C: ${bcResult.approvedCount} kept · ${bcResult.removedNoContactCount} removed (no contact)`
-        : `Stage B-C complete: ${bcResult.approvedCount} verified (${bcResult.directContactCount} direct contact)`
+        ? `Remote verify: ${bcResult.approvedCount} kept · ${bcResult.removedNoContactCount} removed (no contact)`
+        : `Verify complete: ${bcResult.approvedCount} verified (${bcResult.directContactCount} direct contact)`
     );
   }, [session, stepBCKeyReady, settings.canVisitShop, settings.stepConfigs.BC.provider, settings.stepConfigs.BC.model, appendLog, commitSession, setStageState, showToast]);
 
   const handleStopScan = useCallback(() => {
+    // 1. Invalidate any in-flight async callbacks immediately & abort network requests
+    runTokenRef.current += 1;
     abortRef.current?.abort();
-    flushPersistSession();
-  }, [flushPersistSession]);
+    abortRef.current = null;
+    isRunningRef.current = false;
+    setIsRunning(false);
+    setIsEnrichingContacts(false);
+    void stopBackgroundAudit();
+
+    // 2. Build an incomplete/partial report from whatever was harvested so far
+    const current = sessionRef.current;
+    if (current) {
+      let nextSession = current;
+      const now = new Date().toISOString();
+
+      // If Scout collected raw OSM elements before Clean ran, process them right now
+      if (current.leads.length === 0 && current.rawElements.length > 0) {
+        const fallback = current.geocodedArea?.displayName.split(',')[0] || current.areaQuery;
+        const acResult = runStageAC(current.rawElements, fallback, (lvl, msg) =>
+          appendLog('AC', lvl, msg)
+        );
+        const nextStages = { ...current.stageStates };
+        (Object.keys(nextStages) as PipelineStageId[]).forEach((k) => {
+          if (nextStages[k].status === 'running') {
+            nextStages[k] = { ...nextStages[k], status: 'paused', detail: 'Stopped (partial)' };
+          }
+        });
+        nextStages.AC = {
+          status: 'completed',
+          progress: 100,
+          detail: `${acResult.leads.length} partial leads`,
+          completedAt: now,
+        };
+        if (acResult.leads.length > 0) {
+          nextStages.PDF = {
+            status: 'completed',
+            progress: 100,
+            detail: 'Partial report ready',
+            completedAt: now,
+          };
+        }
+        nextSession = {
+          ...current,
+          updatedAt: now,
+          strippedRecords: acResult.strippedRecords,
+          mergedDuplicates: acResult.mergedDuplicates,
+          leads: acResult.leads,
+          stats: computeAuditStats(
+            acResult.leads,
+            current.rawElements.length,
+            acResult.strippedRecords.length,
+            acResult.mergedDuplicates.length
+          ),
+          stageStates: nextStages,
+        };
+      } else {
+        const nextStages = { ...current.stageStates };
+        (Object.keys(nextStages) as PipelineStageId[]).forEach((k) => {
+          if (nextStages[k].status === 'running') {
+            nextStages[k] = { ...nextStages[k], status: 'paused', detail: 'Stopped (partial)' };
+          }
+        });
+        if (current.leads.length > 0) {
+          nextStages.PDF = {
+            status: 'completed',
+            progress: 100,
+            detail: 'Partial report ready',
+            completedAt: now,
+          };
+        }
+        nextSession = {
+          ...current,
+          updatedAt: now,
+          stageStates: nextStages,
+        };
+      }
+
+      sessionRef.current = nextSession;
+      setSession(nextSession);
+      saveSession(nextSession);
+      setAuditHistory(upsertAuditInHistory(nextSession));
+      flushPersistSession();
+
+      if (nextSession.leads.length > 0) {
+        appendLog(
+          'SYS',
+          'warn',
+          `Stopped by user — incomplete report ready with ${nextSession.leads.length} lead(s).`
+        );
+        setActiveTab('pdf');
+        showToast(`Stopped — incomplete report ready (${nextSession.leads.length} leads)`);
+      } else {
+        appendLog('SYS', 'warn', 'Stopped by user before any shops were collected.');
+        showToast('Scan stopped');
+      }
+    } else {
+      appendLog('SYS', 'warn', 'Scan stopped.');
+      showToast('Scan stopped');
+    }
+  }, [appendLog, flushPersistSession, showToast]);
 
   const handleFindContactsBatch = useCallback(async () => {
+    if (isRunningRef.current) return;
     if (!session || session.leads.length === 0) return;
     const acCfg = settings.stepConfigs.AC;
     const geminiKey = acCfg.provider === 'gemini' ? acCfg.apiKey.trim() : '';
     if (!geminiKey) {
-      showToast('Add a free Google Gemini API key on Step A-C to auto-search Google for contacts.');
+      showToast('Add a free Google Gemini API key on Clean to auto-search Google for contacts.');
       openStepSettings('AC');
       return;
     }
 
+    const token = ++runTokenRef.current;
+    isRunningRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     setIsEnrichingContacts(true);
+    void startBackgroundAudit(`Finding contacts`, `◇ Clean · Searching ${session.areaQuery}...`);
 
     try {
       const result = await enrichMissingContactsBatch(
@@ -922,11 +1102,18 @@ export function App() {
           areaName: session.areaQuery,
           maxLeads: Math.min(25, settings.maxShopsForLlm),
           remoteOnly: !settings.canVisitShop,
-          onLog: (lvl, msg) => appendLog('AC', lvl, msg),
+          onLog: (lvl, msg) => {
+            if (runTokenRef.current === token) appendLog('AC', lvl, msg);
+          },
           onProgress: (done, total, name) => {
-            if (done < total) showToast(`Finding contact ${done + 1}/${total}: ${name}`);
+            if (runTokenRef.current !== token) return;
+            if (done < total) {
+              showToast(`Finding contact ${done + 1}/${total}: ${name}`);
+              void updateBackgroundAudit('Finding contacts', `${done + 1}/${total} · ${name}`);
+            }
           },
           onUpdated: (updatedLeads) => {
+            if (runTokenRef.current !== token) return;
             commitSession((prev) => ({
               ...prev,
               updatedAt: new Date().toISOString(),
@@ -942,11 +1129,13 @@ export function App() {
         },
         controller.signal
       );
+      if (runTokenRef.current !== token) return;
 
       showToast(
         `Contact search done: enriched ${result.enrichedCount} of ${result.checkedCount} lead(s).`
       );
     } catch (err) {
+      if (runTokenRef.current !== token) return;
       if (err instanceof DOMException && err.name === 'AbortError') {
         appendLog('AC', 'warn', 'Contact search stopped.');
       } else {
@@ -955,8 +1144,12 @@ export function App() {
         showToast(msg.slice(0, 80));
       }
     } finally {
-      setIsEnrichingContacts(false);
-      abortRef.current = null;
+      if (runTokenRef.current === token) {
+        isRunningRef.current = false;
+        setIsEnrichingContacts(false);
+        abortRef.current = null;
+        void stopBackgroundAudit();
+      }
     }
   }, [session, settings, appendLog, commitSession, openStepSettings, showToast]);
 
@@ -1180,7 +1373,7 @@ export function App() {
       showToast(
         canVisit
           ? 'Visit mode ON — keeps all shops (walk-in + remote)'
-          : 'Remote-only mode ON — B & B-C remove shops without contact info'
+          : 'Remote-only mode ON — Design & Verify keep only shops with contact info'
       );
     },
     [updateSettings, showToast]

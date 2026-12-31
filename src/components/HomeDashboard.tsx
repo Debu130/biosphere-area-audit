@@ -23,6 +23,7 @@ import type {
 } from '../types/audit';
 import { getStepQuotaSummary } from '../utils/quotaTracker';
 import { countConfiguredStepKeys } from '../utils/storage';
+import { STEP_META } from '../utils/stepMeta';
 import { useQuotaVersion } from '../utils/useQuotaVersion';
 
 interface HomeDashboardProps {
@@ -122,10 +123,11 @@ export const HomeDashboard = memo(function HomeDashboard({
         />
         <h1 className="hero-title">Audit any local market</h1>
         <p className="hero-sub">
-          4 independent AI steps — <strong>A</strong>,{' '}
-          <strong style={{ whiteSpace: 'nowrap' }}>A-C</strong>, <strong>B</strong>, and{' '}
-          <strong style={{ whiteSpace: 'nowrap' }}>B-C</strong> — each with its own API key, plus
-          saved audit &amp; PDF tracking.
+          4 independent AI steps — <strong>◎ Scout</strong>,{' '}
+          <strong style={{ whiteSpace: 'nowrap' }}>◇ Clean</strong>,{' '}
+          <strong style={{ whiteSpace: 'nowrap' }}>✦ Design</strong>, and{' '}
+          <strong style={{ whiteSpace: 'nowrap' }}>✓ Verify</strong> — each with its own API key,
+          plus saved audit &amp; PDF tracking.
         </p>
 
         <form
@@ -173,7 +175,7 @@ export const HomeDashboard = memo(function HomeDashboard({
             <span>
               {settings.canVisitShop
                 ? 'Yes — keeps all shops (walk-in + remote)'
-                : 'No — B & B-C keep only shops with contact info'}
+                : 'No — Design & Verify keep only shops with contact info'}
             </span>
           </div>
           <div className="visit-seg">
@@ -238,14 +240,8 @@ export const HomeDashboard = memo(function HomeDashboard({
         </div>
 
         <div className="hero-caps hero-caps-4">
-          {(
-            [
-              ['A', 'Scout', 'Geocode & harvest 5 sequential Overpass batches across 20 SMB categories.'],
-              ['AC', 'Audit', 'Clean noise, dedup, classify, detect franchises & auto-find real contacts.'],
-              ['B', 'Architect', 'Design Website / WhatsApp AI solutions & INR quotes in batches of 5.'],
-              ['BC', 'Verify', 'Check exaggerated claims, INR bands, ownership & connect links for PDF.'],
-            ] as Array<[CoreStepId, string, string]>
-          ).map(([id, title, desc]) => {
+          {(['A', 'AC', 'B', 'BC'] as CoreStepId[]).map((id) => {
+            const meta = STEP_META[id];
             const cfg = settings.stepConfigs[id];
             const hasKey = Boolean(cfg.apiKey.trim());
             const q = getStepQuotaSummary(id, cfg);
@@ -264,16 +260,16 @@ export const HomeDashboard = memo(function HomeDashboard({
                     width: '100%',
                   }}
                 >
-                  <span className="hero-cap-step">
-                    Step {id === 'AC' ? 'A-C' : id === 'BC' ? 'B-C' : id}
+                  <span className="hero-cap-step" aria-hidden="true">
+                    {meta.symbol}
                   </span>
                   <span className={`m3-key-chip ${hasKey ? 'ready' : 'missing'}`}>
                     <KeyRound size={10} />
                     <span>{hasKey ? (cfg.provider === 'gemini' ? 'Gemini' : 'Groq') : 'Set key'}</span>
                   </span>
                 </div>
-                <span className="hero-cap-title">{title}</span>
-                <span className="hero-cap-desc">{desc}</span>
+                <span className="hero-cap-title">{meta.label}</span>
+                <span className="hero-cap-desc">{meta.homeDesc}</span>
                 <div className="quota-mini">
                   <div className="quota-mini-head">
                     <span>{q.usedPercent}% used</span>

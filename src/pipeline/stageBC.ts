@@ -86,14 +86,14 @@ export function runStageBC(
     workingLeads = kept;
     onLog?.(
       removedNoContactCount > 0 ? 'warn' : 'info',
-      `Stage B-C Remote-Only Mode: removed ${removedNoContactCount} shop(s) with no phone/WhatsApp/email/social/website. Refining ${workingLeads.length} reachable shop(s).`
+      `Verify Remote-Only Mode: removed ${removedNoContactCount} shop(s) with no phone/WhatsApp/email/social/website. Refining ${workingLeads.length} reachable shop(s).`
     );
   }
 
   const architected = workingLeads.filter((l) => Boolean(l.solution)).length;
   onLog?.(
     'info',
-    `Stage B-C Compliance Checker started on ${architected} architected leads (claims, INR, franchise & ${remoteOnly ? 'remote-only ' : ''}contact check).`
+    `Verify Compliance Checker started on ${architected} designed leads (claims, INR, franchise & ${remoteOnly ? 'remote-only ' : ''}contact check).`
   );
 
   let approvedCount = 0;
@@ -303,8 +303,8 @@ export function runStageBC(
   onLog?.(
     'success',
     remoteOnly
-      ? `Stage B-C complete (Remote-Only): ${approvedCount} reachable leads approved · ${removedNoContactCount} removed (no contact info) · ${franchisesCount} franchise/chain.`
-      : `Stage B-C complete: ${approvedCount} B_C_APPROVED · ${franchisesCount} franchise/chain · ${directContactCount} direct contact / ${walkInOnlyCount} walk-in only · ${totalClaimsSanitized} claims softened.`
+      ? `Verify complete (Remote-Only): ${approvedCount} reachable leads approved · ${removedNoContactCount} removed (no contact info) · ${franchisesCount} franchise/chain.`
+      : `Verify complete: ${approvedCount} approved · ${franchisesCount} franchise/chain · ${directContactCount} direct contact / ${walkInOnlyCount} walk-in only · ${totalClaimsSanitized} claims softened.`
   );
 
   return {

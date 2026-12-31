@@ -1,12 +1,15 @@
 import {
   AlertCircle,
   Check,
+  Compass,
   Cpu,
   FileText,
+  Filter,
   KeyRound,
   Loader2,
   Pause,
   Play,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { memo } from 'react';
@@ -18,6 +21,7 @@ import type {
   StageState,
 } from '../types/audit';
 import { getStepQuotaSummary } from '../utils/quotaTracker';
+import { STEP_META } from '../utils/stepMeta';
 import { useQuotaVersion } from '../utils/useQuotaVersion';
 
 interface PipelineStepperProps {
@@ -38,14 +42,22 @@ interface PipelineStepperProps {
   onToggleCanVisitShop: (canVisit: boolean) => void;
 }
 
-const CORE_STEP_META: Array<{ id: CoreStepId; code: string; title: string; subtitle: string }> = [
-  { id: 'A', code: 'A', title: 'Scout', subtitle: 'OSM 5-batch harvest' },
-  { id: 'AC', code: 'A-C', title: 'Audit', subtitle: 'Filter, dedup & contacts' },
-  { id: 'B', code: 'B', title: 'Architect', subtitle: 'Solutions & INR quotes' },
-  { id: 'BC', code: 'B-C', title: 'Verify', subtitle: 'Claims, franchise & connect' },
-];
+const CORE_STEP_ORDER: CoreStepId[] = ['A', 'AC', 'B', 'BC'];
 
-function renderStatusIcon(status: StageState['status'], code: string) {
+function renderStepGlyph(id: CoreStepId) {
+  switch (id) {
+    case 'A':
+      return <Compass size={14} />;
+    case 'AC':
+      return <Filter size={13} />;
+    case 'B':
+      return <Sparkles size={13} />;
+    case 'BC':
+      return <ShieldCheck size={14} />;
+  }
+}
+
+function renderStatusIcon(status: StageState['status'], id: CoreStepId) {
   switch (status) {
     case 'running':
       return <Loader2 size={14} className="spin" />;
@@ -56,7 +68,7 @@ function renderStatusIcon(status: StageState['status'], code: string) {
     case 'paused':
       return <Pause size={13} />;
     default:
-      return <span>{code}</span>;
+      return renderStepGlyph(id);
   }
 }
 
@@ -95,7 +107,7 @@ export const PipelineStepper = memo(function PipelineStepper({
             onClick={onRunStageA}
           >
             <Play size={11} fill="currentColor" />
-            <span>{hasRawElements ? 'Re-run' : 'Run A'}</span>
+            <span>{hasRawElements ? 'Re-run' : 'Scout'}</span>
           </button>
         );
       case 'AC':
@@ -108,7 +120,7 @@ export const PipelineStepper = memo(function PipelineStepper({
             onClick={onRunStageAC}
           >
             <Play size={11} fill="currentColor" />
-            <span>{hasLeads ? 'Re-run' : 'Run A-C'}</span>
+            <span>{hasLeads ? 'Re-run' : 'Clean'}</span>
           </button>
         );
       case 'B':
@@ -123,7 +135,7 @@ export const PipelineStepper = memo(function PipelineStepper({
               onClick={() => (hasKey ? onRunStageB(false) : onOpenStepKey('B'))}
             >
               <Sparkles size={11} />
-              <span>{hasKey ? (pendingBCount > 0 ? 'Run B' : 'Re-run') : 'Add key'}</span>
+              <span>{hasKey ? (pendingBCount > 0 ? 'Design' : 'Re-run') : 'Add key'}</span>
             </button>
             <button
               id="btn-run-stage-b-offline"
@@ -132,7 +144,7 @@ export const PipelineStepper = memo(function PipelineStepper({
               style={{ padding: '0 11px', flex: '0 0 auto' }}
               disabled={isRunning || !hasLeads}
               onClick={() => onRunStageB(true)}
-              title="Draft Stage B with offline rules"
+              title="Draft Design solutions with offline rules"
             >
               <Cpu size={11} />
               <span>Draft</span>
@@ -149,7 +161,7 @@ export const PipelineStepper = memo(function PipelineStepper({
             onClick={onRunStageBC}
           >
             <Play size={11} fill="currentColor" />
-            <span>{stageStates.BC.status === 'completed' ? 'Re-run' : 'Run B-C'}</span>
+            <span>{stageStates.BC.status === 'completed' ? 'Re-run' : 'Verify'}</span>
           </button>
         );
     }
@@ -160,7 +172,7 @@ export const PipelineStepper = memo(function PipelineStepper({
       <div className="stepper-top">
         <div className="stepper-summary-text">
           <strong style={{ color: 'var(--ink-primary)', fontWeight: 600 }}>
-            4-Step Pipeline
+            Audit Workflow
           </strong>
           {stats.rawOsmCount > 0 && (
             <span className="mono tabular-nums" style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
@@ -208,32 +220,31 @@ export const PipelineStepper = memo(function PipelineStepper({
       </div>
 
       <div className="m3-steps-grid">
-        {CORE_STEP_META.map((meta) => {
-          const st = stageStates[meta.id];
-          const cfg = settings.stepConfigs[meta.id];
+        {CORE_STEP_ORDER.map((stepId) => {
+          const meta = STEP_META[stepId];
+          const st = stageStates[stepId];
+          const cfg = settings.stepConfigs[stepId];
           const hasKey = Boolean(cfg.apiKey.trim());
-          const q = getStepQuotaSummary(meta.id, cfg);
+          const q = getStepQuotaSummary(stepId, cfg);
           return (
-            <article key={meta.id} className={`m3-step-card ${st.status}`}>
+            <article key={stepId} className={`m3-step-card ${st.status}`}>
               <div className="m3-step-top">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
                   <span className="m3-step-avatar">
-                    {renderStatusIcon(st.status, meta.code)}
+                    {renderStatusIcon(st.status, stepId)}
                   </span>
                   <div style={{ minWidth: 0 }}>
-                    <div className="m3-step-title">
-                      {meta.code} · {meta.title}
-                    </div>
+                    <div className="m3-step-title">{meta.label}</div>
                     <div className="m3-step-sub">{meta.subtitle}</div>
                   </div>
                 </div>
 
                 <button
-                  id={`btn-step-key-${meta.id.toLowerCase()}`}
+                  id={`btn-step-key-${stepId.toLowerCase()}`}
                   type="button"
                   className={`m3-key-chip ${hasKey ? 'ready' : 'missing'}`}
-                  onClick={() => onOpenStepKey(meta.id)}
-                  title={`Configure Step ${meta.code} API key · ${q.usedPercent}% used today`}
+                  onClick={() => onOpenStepKey(stepId)}
+                  title={`Configure ${meta.label} API key · ${q.usedPercent}% used today`}
                 >
                   <KeyRound size={11} />
                   <span>
@@ -255,7 +266,7 @@ export const PipelineStepper = memo(function PipelineStepper({
                 {st.detail}
               </div>
 
-              <div className="m3-step-actions">{renderAction(meta.id)}</div>
+              <div className="m3-step-actions">{renderAction(stepId)}</div>
             </article>
           );
         })}

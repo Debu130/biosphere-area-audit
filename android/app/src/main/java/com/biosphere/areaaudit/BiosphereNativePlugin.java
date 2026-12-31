@@ -159,4 +159,54 @@ public class BiosphereNativePlugin extends Plugin {
             call.reject("Failed to export file: " + e.getMessage(), e);
         }
     }
+
+    @PluginMethod
+    public void startBackgroundTask(PluginCall call) {
+        String title = call.getString("title", "Biosphere Audit");
+        String text = call.getString("text", "Running audit in background…");
+        try {
+            Intent intent = new Intent(getContext(), BiosphereAuditService.class);
+            intent.setAction(BiosphereAuditService.ACTION_START);
+            intent.putExtra(BiosphereAuditService.EXTRA_TITLE, title);
+            intent.putExtra(BiosphereAuditService.EXTRA_TEXT, text);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                getContext().startForegroundService(intent);
+            } else {
+                getContext().startService(intent);
+            }
+            JSObject result = new JSObject();
+            result.put("started", true);
+            call.resolve(result);
+        } catch (Exception e) {
+            call.resolve(new JSObject().put("started", false));
+        }
+    }
+
+    @PluginMethod
+    public void updateBackgroundTask(PluginCall call) {
+        String title = call.getString("title", "Biosphere Audit");
+        String text = call.getString("text", "Running audit in background…");
+        try {
+            Intent intent = new Intent(getContext(), BiosphereAuditService.class);
+            intent.setAction(BiosphereAuditService.ACTION_UPDATE);
+            intent.putExtra(BiosphereAuditService.EXTRA_TITLE, title);
+            intent.putExtra(BiosphereAuditService.EXTRA_TEXT, text);
+            getContext().startService(intent);
+        } catch (Exception ignored) {
+            // Safe ignore
+        }
+        call.resolve(new JSObject().put("updated", true));
+    }
+
+    @PluginMethod
+    public void stopBackgroundTask(PluginCall call) {
+        try {
+            Intent intent = new Intent(getContext(), BiosphereAuditService.class);
+            intent.setAction(BiosphereAuditService.ACTION_STOP);
+            getContext().startService(intent);
+        } catch (Exception ignored) {
+            // Safe ignore
+        }
+        call.resolve(new JSObject().put("stopped", true));
+    }
 }

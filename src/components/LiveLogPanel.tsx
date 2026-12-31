@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import type { PipelineLogEntry } from '../types/audit';
+import { STAGE_LABEL, STAGE_SYMBOL } from '../utils/stepMeta';
 
 interface LiveLogPanelProps {
   logs: PipelineLogEntry[];
@@ -31,7 +32,9 @@ export function LiveLogPanel({ logs, onClear }: LiveLogPanelProps) {
           logs.map((entry) => (
             <div key={entry.id} className={`log-entry ${entry.level}`}>
               <span className="log-time">{entry.timestamp}</span>
-              <span className={`log-stage stage-${entry.stage.toLowerCase()}`}>{entry.stage}</span>
+              <span className={`log-stage stage-${entry.stage.toLowerCase()}`}>
+                {STAGE_SYMBOL[entry.stage]} {STAGE_LABEL[entry.stage]}
+              </span>
               <span className="log-msg">{entry.message}</span>
             </div>
           ))

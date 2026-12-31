@@ -177,7 +177,7 @@ export async function generateMasterPdfBinary(
         : '';
       const priceLine = lead.solution
         ? `${formatRs(lead.solution.pricing.setupFeeInr)} setup + ${formatRs(lead.solution.pricing.monthlyRetainerInr)}/mo`
-        : 'Pending Stage B';
+        : 'Pending Design';
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.8);

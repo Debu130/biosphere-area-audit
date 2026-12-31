@@ -130,7 +130,7 @@ export const MasterPdfReport = memo(function MasterPdfReport({
             <div className="pdf-meta-value">{session.stats.duplicatesMergedCount}</div>
           </div>
           <div className="pdf-meta-box">
-            <div className="pdf-meta-label">B_C_APPROVED Leads</div>
+            <div className="pdf-meta-label">Verified Leads</div>
             <div className="pdf-meta-value emerald">{session.stats.approvedBCCount}</div>
           </div>
           <div className="pdf-meta-box">
@@ -383,7 +383,7 @@ export const MasterPdfReport = memo(function MasterPdfReport({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--ink-muted)' }}>
                           <ShieldCheck size={13} color="var(--success-ink)" />
                           <span>
-                            {lead.compliance?.notes.join(' · ') ?? 'Stage B-C compliance pending'}
+                            {lead.compliance?.notes.join(' · ') ?? 'Verification pending'}
                           </span>
                         </div>
                         <div className="mono tabular-nums" style={{ fontWeight: 700, color: 'var(--success-ink)', fontSize: '0.84rem' }}>
@@ -393,7 +393,7 @@ export const MasterPdfReport = memo(function MasterPdfReport({
                     </>
                   ) : (
                     <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-                      OSM listing approved in Stage A-C. Run Stage B Solution Architect to generate
+                      OSM listing approved in Clean. Run Design to generate
                       deliverables, ROI explanation, and INR quote for this lead.
                     </div>
                   )}

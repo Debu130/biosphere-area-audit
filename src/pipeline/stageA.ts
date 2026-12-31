@@ -199,6 +199,9 @@ async function fetchOverpassWithFailover(
   let lastError: Error | null = null;
 
   for (const mirror of OVERPASS_MIRRORS) {
+    if (signal?.aborted) {
+      throw new DOMException('Scan aborted', 'AbortError');
+    }
     const mirrorHost = new URL(mirror).host;
     const mirrorController = new AbortController();
     let timedOut = false;
@@ -271,7 +274,7 @@ export async function runStageA(
   signal?: AbortSignal
 ): Promise<{ geocodedArea: GeocodedArea; rawElements: RawOsmElement[] }> {
   callbacks.onProgress(5, `Geocoding "${areaQuery}" via Nominatim...`);
-  callbacks.onLog('info', `Stage A started — geocoding "${areaQuery}" with OpenStreetMap Nominatim.`);
+  callbacks.onLog('info', `Scout started — geocoding "${areaQuery}" with OpenStreetMap Nominatim.`);
 
   const geocodedArea = await geocodeArea(areaQuery, radiusOption, signal);
   callbacks.onLog(
@@ -284,6 +287,9 @@ export async function runStageA(
   const seenKeys = new Set<string>();
 
   for (let i = 0; i < OVERPASS_BATCHES.length; i++) {
+    if (signal?.aborted) {
+      throw new DOMException('Scan aborted', 'AbortError');
+    }
     const batch = OVERPASS_BATCHES[i];
     const query = buildOverpassQuery(geocodedArea.scanBbox, batch);
 
@@ -333,7 +339,7 @@ export async function runStageA(
   }
 
   callbacks.onProgress(100, `Harvested ${collected.length} unique raw OSM elements`);
-  callbacks.onLog('success', `Stage A complete — harvested ${collected.length} unique OSM elements across 5 batches.`);
+  callbacks.onLog('success', `Scout complete — harvested ${collected.length} unique OSM elements across 5 batches.`);
 
   return { geocodedArea, rawElements: collected };
 }

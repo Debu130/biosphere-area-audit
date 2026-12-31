@@ -314,7 +314,7 @@ export function computeAuditStats(
 export function createEmptyStageStates(): AuditSession['stageStates'] {
   return {
     A: { status: 'idle', progress: 0, detail: 'Ready to scout OSM' },
-    AC: { status: 'idle', progress: 0, detail: 'Awaiting Stage A data' },
+    AC: { status: 'idle', progress: 0, detail: 'Awaiting Scout data' },
     B: { status: 'idle', progress: 0, detail: '5 shops / LLM batch' },
     BC: { status: 'idle', progress: 0, detail: 'Compliance & INR check' },
     PDF: { status: 'idle', progress: 0, detail: 'A4 print dossier' },

@@ -384,7 +384,7 @@ export function runStageAC(
   fallbackArea: string,
   onLog?: (level: 'info' | 'success' | 'warn', message: string) => void
 ): StageACResult {
-  onLog?.('info', `Stage A-C Auditor started on ${rawElements.length} raw OSM elements.`);
+  onLog?.('info', `Clean filter started on ${rawElements.length} raw OSM elements.`);
 
   const strippedRecords: StrippedRecord[] = [];
   const mergedDuplicates: DuplicateMergeRecord[] = [];
@@ -540,7 +540,7 @@ export function runStageAC(
 
   onLog?.(
     'success',
-    `Stage A-C complete: ${keptLeads.length} A_C_APPROVED SMBs · ${strippedRecords.length} noise stripped · ${mergedDuplicates.length} duplicates merged.`
+    `Clean complete: ${keptLeads.length} approved SMBs · ${strippedRecords.length} noise stripped · ${mergedDuplicates.length} duplicates merged.`
   );
 
   return {

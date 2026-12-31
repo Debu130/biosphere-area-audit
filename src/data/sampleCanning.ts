@@ -447,7 +447,7 @@ export function createSampleCanningSession(): AuditSession {
       BC: {
         status: 'completed',
         progress: 100,
-        detail: `${bc.approvedCount} B_C_APPROVED · ${bc.totalClaimsSanitized} claim${bc.totalClaimsSanitized === 1 ? '' : 's'} softened`,
+        detail: `${bc.approvedCount} verified · ${bc.totalClaimsSanitized} claim${bc.totalClaimsSanitized === 1 ? '' : 's'} softened`,
         completedAt: now,
       },
       PDF: { status: 'completed', progress: 100, detail: 'Ready to print / Save as PDF', completedAt: now },

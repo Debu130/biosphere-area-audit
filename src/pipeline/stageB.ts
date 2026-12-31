@@ -389,7 +389,7 @@ export async function runStageB(
     const removedCount = allLeads.length - leadsSource.length;
     options.onLog(
       'warn',
-      `Stage B Remote-Only Mode: removed ${removedCount} shop(s) with no phone/WhatsApp/email/social/website. Keeping ${leadsSource.length} reachable shop(s).`
+      `Design Remote-Only Mode: removed ${removedCount} shop(s) with no phone/WhatsApp/email/social/website. Keeping ${leadsSource.length} reachable shop(s).`
     );
   }
 
@@ -398,12 +398,12 @@ export async function runStageB(
 
   if (leads.length === 0) {
     options.onBatchUpdated([]);
-    options.onProgress(100, canVisitShop ? 'No shops to architect' : 'No shops with remote contact');
+    options.onProgress(100, canVisitShop ? 'No shops to design' : 'No shops with remote contact');
     options.onLog(
       'warn',
       canVisitShop
-        ? 'Stage B: No leads available.'
-        : 'Stage B Remote-Only Mode: 0 shops have reachable contact info. Try Step A-C Gemini Search or switch "Can visit shop" to Yes.'
+        ? 'Design: No leads available.'
+        : 'Design Remote-Only Mode: 0 shops have reachable contact info. Try Clean Gemini Search or switch "Can visit shop" to Yes.'
     );
     return leads;
   }
@@ -423,15 +423,15 @@ export async function runStageB(
 
   if (targetIndices.length === 0) {
     options.onBatchUpdated(leads);
-    options.onProgress(100, 'All selected shops already architected');
-    options.onLog('info', 'Stage B: No pending shops needed solution architecture.');
+    options.onProgress(100, 'All selected shops already designed');
+    options.onLog('info', 'Design: No pending shops needed solution blueprints.');
     return leads;
   }
 
   if (options.offlineMode) {
     options.onLog(
       'warn',
-      `Stage B running in Offline Rule-Engine mode (no LLM key) for ${targetIndices.length} ${canVisitShop ? '' : 'reachable '}shops.`
+      `Design running in Offline Rule-Engine mode (no LLM key) for ${targetIndices.length} ${canVisitShop ? '' : 'reachable '}shops.`
     );
     for (let i = 0; i < targetIndices.length; i++) {
       const idx = targetIndices[i];
@@ -449,10 +449,13 @@ export async function runStageB(
   const totalBatches = Math.ceil(targetIndices.length / STAGE_B_BATCH_SIZE);
   options.onLog(
     'info',
-    `Stage B started — ${options.provider.toUpperCase()} (${options.model}) · ${targetIndices.length} ${canVisitShop ? '' : 'remote-reachable '}shops across ${totalBatches} batches of up to ${STAGE_B_BATCH_SIZE}.`
+    `Design started — ${options.provider.toUpperCase()} (${options.model}) · ${targetIndices.length} ${canVisitShop ? '' : 'remote-reachable '}shops across ${totalBatches} batches of up to ${STAGE_B_BATCH_SIZE}.`
   );
 
   for (let b = 0; b < totalBatches; b++) {
+    if (signal?.aborted) {
+      throw new DOMException('Scan aborted', 'AbortError');
+    }
     const slice = targetIndices.slice(b * STAGE_B_BATCH_SIZE, (b + 1) * STAGE_B_BATCH_SIZE);
     const batchLeads = slice.map((idx) => leads[idx]);
     const prompt = buildPrompt(batchLeads, options.areaName, canVisitShop);
@@ -463,13 +466,16 @@ export async function runStageB(
     );
     options.onLog(
       'info',
-      `Stage B Batch ${b + 1}/${totalBatches}: architecting [${batchLeads.map((l) => l.name).join(', ')}]`
+      `Design batch ${b + 1}/${totalBatches}: [${batchLeads.map((l) => l.name).join(', ')}]`
     );
 
     let rawResponse: string | null = null;
     let lastError: Error | null = null;
 
     for (let attempt = 1; attempt <= 3; attempt++) {
+      if (signal?.aborted) {
+        throw new DOMException('Scan aborted', 'AbortError');
+      }
       try {
         rawResponse =
           options.provider === 'gemini'
@@ -477,7 +483,9 @@ export async function runStageB(
             : await callGroq(prompt, options.apiKey, options.model, signal);
         break;
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          throw new DOMException('Scan aborted', 'AbortError');
+        }
         lastError = err instanceof Error ? err : new Error(String(err));
         const status = (err as { status?: number }).status;
         if (status === 401 || status === 403) {
@@ -536,7 +544,7 @@ export async function runStageB(
           status: 'B_ARCHITECTED',
         };
       }
-      options.onLog('success', `Stage B Batch ${b + 1}/${totalBatches} completed & checkpointed.`);
+      options.onLog('success', `Design batch ${b + 1}/${totalBatches} completed & checkpointed.`);
     }
 
     options.onBatchUpdated(leads.map((l) => ({ ...l })));
@@ -546,7 +554,7 @@ export async function runStageB(
     }
   }
 
-  options.onProgress(100, `Architected ${targetIndices.length} shops`);
-  options.onLog('success', `Stage B complete — ${targetIndices.length} solutions generated.`);
+  options.onProgress(100, `Designed ${targetIndices.length} shops`);
+  options.onLog('success', `Design complete — ${targetIndices.length} solutions generated.`);
   return leads;
 }
